@@ -44,9 +44,14 @@ def seal(u):
     # A completed multipart upload cannot be modified with any of its part grants.
     args = dict(Bucket=bucket(), Key=u["key"])
     try:
-        r2().complete_multipart_upload(
+        result = r2().complete_multipart_upload(
             **args, UploadId=u["mp"], MultipartUpload={"Parts": u["parts"]}
         )
+        # A capped account can accept writes but reject HEAD and GET. Keep the
+        # immutable version pending until both read-back checks can run.
+        if result.get("VersionId") and result.get("ETag"):
+            u["storage_version"] = result["VersionId"]
+            return result["ETag"]
     except ClientError as exc:
         if exc.response["Error"]["Code"] not in ("NoSuchUpload", "404"):
             raise
