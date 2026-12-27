@@ -104,7 +104,7 @@ function play() {
   const idle = s.state === "Idle",
     online = ["Online", "Transferring"].includes(s.state);
   let actions = "";
-  if (idle && mine.length)
+  if (idle && mine.length && conf.storage !== false && (s.revision || s.admin))
     actions += btn(
       s.revision ? "Start hosting" : "Create new world",
       "start",
@@ -124,6 +124,7 @@ function play() {
     mine.find((x) => x.id === s.offer.target);
   const message =
     s.reason ||
+    (idle && conf.storage === false && "Private storage is pending. You can pair your PC now and start hosting once storage is ready.") ||
     (!s.revision && idle
       ? "The admin can start a fresh world on a paired PC."
       : idle
@@ -146,6 +147,8 @@ function play() {
  ${s.progress ? `<p>${esc(s.progress)}</p>` : ""}
  <div class="row"><div><small>Join address</small><h2>${esc(s.address || "Unavailable")} · UDP ${s.port}</h2></div>${s.address ? btn("Copy address", "copy") : ""}</div></section>
  <section><div class="row"><h2>Your Windows PCs</h2>${btn("Pair a PC", "pair", "", mine.length ? "" : "green")}</div>
+ <p><a href="https://github.com/sudharsanparthiban007-sudo/world-sync/releases/download/v2.0.1/WorldSyncSetup.exe">Download Windows host v2.0.1</a> · <a href="https://github.com/sudharsanparthiban007-sudo/world-sync/releases/download/v2.0.1/SHA256SUMS.txt">SHA-256</a></p>
+ <p>Hosting requires Windows x64 and a separate Bedrock Dedicated Server installation. The installer is unsigned.</p>
  ${mine.map((x) => `<p>${esc(x.name)} · ${x.online ? "Available" : "Offline"}</p>`).join("") || "<p>Pair a trusted PC to host. Joining requires only Minecraft.</p>"}${btn("Edit gamertag", "profile")}</section>`;
 }
 function workspace(tab) {
@@ -235,7 +238,8 @@ async function refresh() {
         note(
           "Setup required. Connect Supabase before signing in.",
         );
-      if(conf.url && !conf.storage && !$("note").textContent)note("Sign-in is available. The owner is still connecting world storage.");
+      if (conf.url && conf.storage === false && !$("note").textContent)
+        note("Sign-in is available. The owner is still connecting world storage.");
       return;
     }
     s = await api("status");
