@@ -1,0 +1,6 @@
+{
+  "dependencies": {
+    "@embedded-postgres/windows-x64": "^19.0.0-beta.20",
+    "playwright-core": "^1.66.1"
+  }
+}

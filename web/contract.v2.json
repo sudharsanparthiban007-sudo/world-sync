@@ -1,0 +1,626 @@
+{
+  "version": 2,
+  "routes": {
+    "/api/status": {
+      "method": "GET",
+      "body": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    "/api/admin/view": {
+      "method": "GET",
+      "body": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    "/api/profile": {
+      "method": "POST",
+      "body": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ]
+      }
+    },
+    "/api/devices/pair": {
+      "method": "POST",
+      "body": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    "/api/devices/redeem": {
+      "method": "POST",
+      "body": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "name"
+        ]
+      }
+    },
+    "/api/sessions/claim": {
+      "method": "POST",
+      "body": {
+        "type": "object",
+        "properties": {
+          "device": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "device"
+        ]
+      }
+    },
+    "/api/sessions/stop": {
+      "method": "POST",
+      "body": {
+        "type": "object",
+        "properties": {
+          "generation": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "generation"
+        ]
+      }
+    },
+    "/api/sessions/transfer": {
+      "method": "POST",
+      "body": {
+        "type": "object",
+        "properties": {
+          "generation": {
+            "type": "integer"
+          },
+          "target": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "generation",
+          "target"
+        ]
+      }
+    },
+    "/api/sessions/respond": {
+      "method": "POST",
+      "body": {
+        "type": "object",
+        "properties": {
+          "generation": {
+            "type": "integer"
+          },
+          "accept": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "generation",
+          "accept"
+        ]
+      }
+    },
+    "/api/admin/member": {
+      "method": "POST",
+      "body": {
+        "type": "object",
+        "properties": {
+          "target": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "target",
+          "status"
+        ]
+      }
+    },
+    "/api/admin/device": {
+      "method": "POST",
+      "body": {
+        "type": "object",
+        "properties": {
+          "target": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "target",
+          "status"
+        ]
+      }
+    },
+    "/api/admin/settings": {
+      "method": "POST",
+      "body": {
+        "type": "object",
+        "properties": {
+          "settings": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "settings"
+        ]
+      }
+    },
+    "/api/admin/stop": {
+      "method": "POST",
+      "body": {
+        "type": "object",
+        "properties": {
+          "generation": {
+            "type": "integer"
+          },
+          "sure": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "generation",
+          "sure"
+        ]
+      }
+    },
+    "/api/admin/console": {
+      "method": "POST",
+      "body": {
+        "type": "object",
+        "properties": {
+          "generation": {
+            "type": "integer"
+          },
+          "line": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "generation",
+          "line"
+        ]
+      }
+    },
+    "/api/admin/snapshot": {
+      "method": "POST",
+      "body": {
+        "type": "object",
+        "properties": {
+          "generation": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "generation"
+        ]
+      }
+    },
+    "/api/admin/download": {
+      "method": "POST",
+      "body": {
+        "type": "object",
+        "properties": {
+          "revision": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "revision"
+        ]
+      }
+    },
+    "/api/admin/restore": {
+      "method": "POST",
+      "body": {
+        "type": "object",
+        "properties": {
+          "revision": {
+            "type": "integer"
+          },
+          "confirm": {
+            "type": "string"
+          },
+          "sure": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "revision",
+          "confirm",
+          "sure"
+        ]
+      }
+    },
+    "/api/admin/delete": {
+      "method": "POST",
+      "body": {
+        "type": "object",
+        "properties": {
+          "revision": {
+            "type": "integer"
+          },
+          "confirm": {
+            "type": "string"
+          },
+          "sure": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "revision",
+          "confirm",
+          "sure"
+        ]
+      }
+    },
+    "/api/admin/recover": {
+      "method": "POST",
+      "body": {
+        "type": "object",
+        "properties": {
+          "generation": {
+            "type": "integer"
+          },
+          "revision": {
+            "type": "integer"
+          },
+          "confirm": {
+            "type": "string"
+          },
+          "sure": {
+            "type": "boolean"
+          },
+          "retry": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "generation",
+          "revision",
+          "confirm",
+          "sure",
+          "retry"
+        ]
+      }
+    },
+    "/api/agent/poll": {
+      "method": "POST",
+      "body": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    "/api/agent/heartbeat": {
+      "method": "POST",
+      "body": {
+        "type": "object",
+        "properties": {
+          "session": {
+            "type": "object",
+            "required": [
+              "id",
+              "generation",
+              "device",
+              "base"
+            ]
+          }
+        },
+        "required": [
+          "session"
+        ]
+      }
+    },
+    "/api/agent/download": {
+      "method": "POST",
+      "body": {
+        "type": "object",
+        "properties": {
+          "session": {
+            "type": "object",
+            "required": [
+              "id",
+              "generation",
+              "device",
+              "base"
+            ]
+          }
+        },
+        "required": [
+          "session"
+        ]
+      }
+    },
+    "/api/agent/online": {
+      "method": "POST",
+      "body": {
+        "type": "object",
+        "properties": {
+          "session": {
+            "type": "object",
+            "required": [
+              "id",
+              "generation",
+              "device",
+              "base"
+            ]
+          },
+          "address": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "session",
+          "address"
+        ]
+      }
+    },
+    "/api/agent/ack": {
+      "method": "POST",
+      "body": {
+        "type": "object",
+        "properties": {
+          "session": {
+            "type": "object",
+            "required": [
+              "id",
+              "generation",
+              "device",
+              "base"
+            ]
+          },
+          "command": {
+            "type": "string"
+          },
+          "ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "session",
+          "command",
+          "ok"
+        ]
+      }
+    },
+    "/api/agent/result": {
+      "method": "POST",
+      "body": {
+        "type": "object",
+        "properties": {
+          "op": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{32}$"
+          }
+        },
+        "required": [
+          "op"
+        ]
+      }
+    },
+    "/api/agent/saving": {
+      "method": "POST",
+      "body": {
+        "type": "object",
+        "properties": {
+          "session": {
+            "type": "object",
+            "required": [
+              "id",
+              "generation",
+              "device",
+              "base"
+            ]
+          }
+        },
+        "required": [
+          "session"
+        ]
+      }
+    },
+    "/api/agent/fail": {
+      "method": "POST",
+      "body": {
+        "type": "object",
+        "properties": {
+          "session": {
+            "type": "object",
+            "required": [
+              "id",
+              "generation",
+              "device",
+              "base"
+            ]
+          }
+        },
+        "required": [
+          "session"
+        ]
+      }
+    },
+    "/api/agent/warn": {
+      "method": "POST",
+      "body": {
+        "type": "object",
+        "properties": {
+          "session": {
+            "type": "object",
+            "required": [
+              "id",
+              "generation",
+              "device",
+              "base"
+            ]
+          }
+        },
+        "required": [
+          "session"
+        ]
+      }
+    },
+    "/api/agent/init": {
+      "method": "POST",
+      "body": {
+        "type": "object",
+        "properties": {
+          "session": {
+            "type": "object",
+            "required": [
+              "id",
+              "generation",
+              "device",
+              "base"
+            ]
+          },
+          "op": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{32}$"
+          },
+          "sha": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "bytes": {
+            "type": "integer"
+          },
+          "final": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "session",
+          "op",
+          "sha",
+          "bytes",
+          "final"
+        ]
+      }
+    },
+    "/api/agent/part": {
+      "method": "POST",
+      "body": {
+        "type": "object",
+        "properties": {
+          "session": {
+            "type": "object",
+            "required": [
+              "id",
+              "generation",
+              "device",
+              "base"
+            ]
+          },
+          "op": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{32}$"
+          },
+          "part": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "session",
+          "op",
+          "part"
+        ]
+      }
+    },
+    "/api/agent/complete": {
+      "method": "POST",
+      "body": {
+        "type": "object",
+        "properties": {
+          "session": {
+            "type": "object",
+            "required": [
+              "id",
+              "generation",
+              "device",
+              "base"
+            ]
+          },
+          "op": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{32}$"
+          }
+        },
+        "required": [
+          "session",
+          "op"
+        ]
+      }
+    },
+    "/api/agent/restore": {
+      "method": "POST",
+      "body": {
+        "type": "object",
+        "properties": {
+          "session": {
+            "type": "object",
+            "required": [
+              "id",
+              "generation",
+              "device",
+              "base"
+            ]
+          }
+        },
+        "required": [
+          "session"
+        ]
+      }
+    },
+    "/api/agent/verify": {
+      "method": "POST",
+      "body": {
+        "type": "object",
+        "properties": {
+          "session": {
+            "type": "object",
+            "required": [
+              "id",
+              "generation",
+              "device",
+              "base"
+            ]
+          },
+          "op": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{32}$"
+          },
+          "sha": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          }
+        },
+        "required": [
+          "session",
+          "op",
+          "sha"
+        ]
+      }
+    }
+  }
+}

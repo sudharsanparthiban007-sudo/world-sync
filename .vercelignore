@@ -1,0 +1,16 @@
+private/
+dist/
+build/
+tests/
+agent/
+setup_agent.py
+inventory.py
+deploy_local.py
+*.cmd
+**/__pycache__/
+.env*
+*.zip
+*.spec
+*.log
+*.sqlite*
+node_modules/

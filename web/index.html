@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="theme-color" content="#0c1212" />
+    <title>WorldSync · Bedrock</title>
+    <link rel="stylesheet" href="/style.css" />
+    <script defer src="/app.js"></script>
+  </head>
+  <body>
+    <header>
+      <a href="#" class="brand"><span class="mark">◈</span> WorldSync</a
+      ><span id="who"></span>
+    </header>
+    <main>
+      <nav id="nav"></nav>
+      <div id="view" aria-live="polite">Connecting…</div>
+      <p id="note" role="status"></p>
+    </main>
+    <dialog id="dialog">
+      <form method="dialog">
+        <h2 id="heading"></h2>
+        <div id="fields"></div>
+        <footer>
+          <button value="cancel" formnovalidate>Cancel</button
+          ><button class="green" value="ok" id="ok">Continue</button>
+        </footer>
+      </form>
+    </dialog>
+  </body>
+</html>
