@@ -122,15 +122,15 @@ def diagnostics(cfg):
     except Exception:
         report.append("Pairing unavailable")
     for name, fn in [
-        ("BDS version", lambda: version(Path(cfg["bds"]) / "bedrock_server.exe")),
-        ("LAN", lan),
+        ("Worlds", lambda: cfg.get("worlds") or native.worlds()),
+
         (
             "Dashboard",
             lambda: requests.get(cfg["url"] + "/api/config", timeout=5).json()[
                 "version"
             ],
         ),
-        ("TCP + UDP available", lambda: ports(cfg.get("port", 19132))),
+
         ("Free GB", lambda: shutil.disk_usage(cfg["data"]).free // 10**9),
     ]:
         try:
@@ -152,7 +152,7 @@ def setup():
     ttk.Label(
         panel,
         wraplength=470,
-        text="Only pair with trusted friends. Anyone controlling a host PC can read or change its working copy. Use a licensed Bedrock Dedicated Server. WorldSync creates a separate server folder.",
+        text="Only pair with trusted friends. Anyone controlling a host PC can read or change its working copy. Open Minecraft for Windows once before setup. Choose Save & Quit to sync. Keep the tray app running until the dashboard shows Idle.",
     ).pack(pady=10)
 
     def field(name, value, folder=False):
@@ -175,23 +175,16 @@ def setup():
 
     url = field("Dashboard HTTPS address", old.get("url", ""))
     code = field("Single-use pairing code (leave blank to keep existing pairing)", "")
-    bds = field(
-        "Bedrock server folder",
-        old.get(
-            "bds",
-            "C:/MinecraftSMP/Server"
-            if Path("C:/MinecraftSMP/Server/bedrock_server.exe").exists()
-            else "",
-        ),
-        True,
-    )
+    try:
+        location = str(native.worlds())
+    except (ValueError, OSError):
+        location = ""
+    bds = field("Minecraft profile · minecraftWorlds folder", old.get("worlds", location), True)
     data = field(
         "New host data directory", old.get("data", str(home / "sessions")), True
     )
-    address = field(
-        "Reachable host or IP (blank for automatic LAN)", old.get("address", "")
-    )
-    auto = tk.BooleanVar(value=old.get("startup", False))
+    address = tk.StringVar(value="")
+    auto = tk.BooleanVar(value=old.get("startup", True))
     ttk.Checkbutton(panel, text="Start when I sign in", variable=auto).pack(anchor="w")
 
     def submit():
@@ -212,9 +205,9 @@ def setup():
             if (
                 not bds.get()
                 or not data.get()
-                or not (src / "bedrock_server.exe").is_file()
+                or src.name != "minecraftWorlds" or not src.parent.is_dir()
             ):
-                raise ValueError("Choose the extracted BDS folder")
+                raise ValueError("Choose your Minecraft profile’s minecraftWorlds folder")
             if (
                 dest.is_relative_to(src)
                 or src.is_relative_to(dest)
@@ -255,7 +248,7 @@ def setup():
                     dict(
                         url=endpoint,
                         data=str(dest),
-                        bds=str(src),
+                        native=True, worlds=str(src),
                         address=address.get().strip(),
                         startup=auto.get(),
                     )
@@ -273,9 +266,9 @@ def setup():
 
     ttk.Button(
         panel,
-        text="Official BDS download and licence",
+        text="Minecraft for Windows",
         command=lambda: webbrowser.open(
-            "https://www.minecraft.net/en-us/download/server/bedrock"
+            "https://www.minecraft.net/en-us/download"
         ),
     ).pack(fill="x", pady=8)
     ttk.Button(panel, text="Install / repair and launch", command=submit).pack(fill="x")

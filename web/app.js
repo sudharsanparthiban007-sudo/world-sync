@@ -106,7 +106,7 @@ function play() {
   let actions = "";
   if (idle && mine.length && conf.storage !== false && (s.revision || s.admin))
     actions += btn(
-      s.revision ? "Start hosting" : "Create new world",
+      s.revision ? "Start Playing" : "Create new world",
       "start",
       "",
       "green",
@@ -114,7 +114,7 @@ function play() {
   if (online) actions += btn("How to join", "join", "", "green");
   if (online && s.mine)
     actions +=
-      btn("Stop and sync", "stop") +
+      btn(s.address === "xbox.friends" ? "Request save after exit" : "Stop and sync", "stop") +
       (s.state === "Online" ? btn("Transfer host", "transfer") : "");
   if (s.state === "Recovery required" && s.admin)
     actions += btn("Review recovery", "review", "", "green");
@@ -128,11 +128,11 @@ function play() {
     (!s.revision && idle
       ? "The admin can start a fresh world on a paired PC."
       : idle
-        ? "Start a session to open the world for friends."
+        ? "Launch Minecraft on your paired PC. Select WorldSync - Friends SMP in Play → Worlds. Save & Quit uploads your progress automatically."
         : s.state === "Transferring"
           ? "Waiting for acceptance until " + date(s.offer.until)
           : online
-            ? "Join from Minecraft Bedrock on Windows or Android."
+            ? "Open WorldSync - Friends SMP in Minecraft. Invite Xbox friends from the pause menu. Use Save & Quit to sync."
             : "Keep the host running. Use Retry sync in the tray if progress stalls.");
   return `<section class="hero"><div class="badge">${esc(s.state)}</div><h1>${esc(s.name)}</h1><p>${esc(message)}</p><footer>${actions}</footer></section>
  ${invite ? `<section><h2>Host on ${esc(invite.name)}?</h2><p>The current host will save and stop first.</p>${btn("Accept", "accept", "", "green")} ${btn("Decline", "decline")}</section>` : ""}
@@ -145,9 +145,9 @@ function play() {
    .map(([k, v]) => `<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`)
    .join("")}</dl>
  ${s.progress ? `<p>${esc(s.progress)}</p>` : ""}
- <div class="row"><div><small>Join address</small><h2>${esc(s.address || "Unavailable")} · UDP ${s.port}</h2></div>${s.address ? btn("Copy address", "copy") : ""}</div></section>
+ ${s.address === "xbox.friends" ? "<p>Xbox friends multiplayer · Save &amp; Quit in Minecraft, then wait for Idle.</p>" : s.address ? `<div class="row"><div><small>Join address</small><h2>${esc(s.address || "Unavailable")} · UDP ${s.port}</h2></div>${s.address ? btn("Copy address", "copy") : ""}</div>` : ""}</section>
  <section><div class="row"><h2>Your Windows PCs</h2>${btn("Pair a PC", "pair", "", mine.length ? "" : "green")}</div>
- <p><a href="https://github.com/sudharsanparthiban007-sudo/world-sync/releases/download/v2.0.1/WorldSyncSetup.exe">Download Windows host v2.0.1</a> · <a href="https://github.com/sudharsanparthiban007-sudo/world-sync/releases/download/v2.0.1/SHA256SUMS.txt">SHA-256</a></p>
+ <p><a href="https://github.com/sudharsanparthiban007-sudo/world-sync/releases/download/v2.1.0/WorldSyncSetup.exe">Download Windows launcher v2.1.0</a> · <a href="https://github.com/sudharsanparthiban007-sudo/world-sync/releases/download/v2.1.0/SHA256SUMS.txt">SHA-256</a></p>
  <p>Hosting requires Windows x64 and a separate Bedrock Dedicated Server installation. The installer is unsigned.</p>
  ${mine.map((x) => `<p>${esc(x.name)} · ${x.online ? "Available" : "Offline"}</p>`).join("") || "<p>Pair a trusted PC to host. Joining requires only Minecraft.</p>"}${btn("Edit gamertag", "profile")}</section>`;
 }
@@ -187,7 +187,7 @@ function workspace(tab) {
   if (tab === "Backups") {
     if (s.state === "Recovery required")
       html += `<article><h3>Recovery required</h3><p>Committed revision ${s.revision}. Check the previous PC first. Discarding pending changes can lose all progress since the last sync.</p>${pre(a.recovery)}${pre(a.uploads)}${btn("Retry local save", "retry")} ${btn("Fence and use committed world", "fence", "", "danger")}</article>`;
-    if (s.state === "Online" || (s.state === "Idle" && s.revision))
+    if ((s.state === "Online" && s.address !== "xbox.friends") || (s.state === "Idle" && s.revision))
       html += btn("Create snapshot", "snapshot");
     html += `<p>Current master and ten newest historical snapshots. Restore publishes a new revision.</p>`;
     html += Object.entries(a.history)
@@ -204,7 +204,7 @@ function workspace(tab) {
       .join("");
   }
   if (tab === "Settings")
-    html += `<p>Use exact gamertags for the allowlist and bans. Change ports and capacity while idle. Rules accept boolean values.</p>${pre(a.settings)}${btn("Edit policy", "settings", "", "green")}`;
+    html += `<p>Dedicated server settings only. For native play, manage friends and multiplayer in Minecraft. Change ports and capacity while idle. Rules accept boolean values.</p>${pre(a.settings)}${btn("Edit policy", "settings", "", "green")}`;
   if (tab === "Console")
     html += `<p>Send a Bedrock command such as list, say or kick. Results appear below.</p>${btn("Run command", "console", "", "green")} ${btn("Emergency stop", "force", "", "danger")}`;
   if (tab === "Activity")
@@ -259,7 +259,7 @@ async function refresh() {
           "Devices",
           "Backups",
           "Settings",
-          "Console",
+          ...(s.address === "xbox.friends" ? [] : ["Console"]),
           "Activity",
         ]
       : ["Play"];
@@ -316,7 +316,7 @@ async function act(action, key) {
   } else if (action === "join")
     await ask(
       "Join with Bedrock",
-      `<p>Open Play → Servers → Add server. Enter ${esc(s.address)} and port ${s.port}. Save and join with an allowlisted Microsoft account. Use the same account after a transfer.</p>`,
+      s.address === "xbox.friends" ? "<p>Sign in to Xbox, add the host as a friend, and accept their Minecraft invitation or join through Play → Friends. No server IP required.</p>" : `<p>Open Play → Servers → Add server. Enter ${esc(s.address)} and port ${s.port}. Save and join with an allowlisted Microsoft account. Use the same account after a transfer.</p>`,
       "Done",
     );
   else if (action === "copy") {
@@ -325,7 +325,8 @@ async function act(action, key) {
   } else if (action === "review") location.hash = "Backups";
   else if (action === "start" || action === "transfer") {
     let start = action === "start";
-    let choice = await choose(
+    let available = s.devices.filter((x) => x.online && x.mine);
+    let choice = start && available.length === 1 ? available[0] : await choose(
       s.devices.filter((x) => x.online && (start ? x.mine : x.id !== s.active)),
       start ? "Choose your host" : "Transfer to a friend",
     );

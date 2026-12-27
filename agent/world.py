@@ -149,12 +149,23 @@ def prepare(src, dst, settings):
 
 
 def configure(dst, s):
+    from ipaddress import IPv4Address, IPv4Network
+
+    port = s["port"]
+    udp = str(port)
+    try:
+        address = IPv4Address(s.get("host_address") or "")
+    except ValueError:
+        address = None
+    if address and address in IPv4Network("100.64.0.0/10"):
+        # Advertise the private overlay endpoint for NetherNet client negotiation.
+        udp = f"{address}:{port}:{port}"
     (dst / "server.properties").write_text(
         "\n".join(
             f"{k}={v}"
             for k, v in {
                 "transport": "nethernet",
-                "server-udp-ports": s["port"],
+                "server-udp-ports": udp,
                 "server-name": "WorldSync",
                 "level-name": "WorldSync",
                 "gamemode": "survival",

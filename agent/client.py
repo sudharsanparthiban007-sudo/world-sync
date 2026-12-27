@@ -1,4 +1,5 @@
 from .world import *
+from . import native
 import sqlite3, uuid, requests
 
 
@@ -140,9 +141,11 @@ class Host:
             if record and record.get("pending") and record["pending"]["final"]:
                 self.transfer(record)
                 return
+            if record and record.get("native"):
+                return native.play(self, record)
             if record:
                 raise RuntimeError("Interrupted play. Admin review required")
-            policy = info["settings"]
+            policy = dict(info["settings"], host_address=self.cfg.get("address"))
             if s["mode"] == "restore":
                 self.status = "Checking master and selected backup"
                 grants = self.scoped("restore")
@@ -167,6 +170,14 @@ class Host:
                 self.j.put(s["id"], record)
                 self.transfer(record)
                 return
+            direct = self.cfg.get("native", False)
+            if direct and s["mode"] == "recover":
+                old = self.j.get(info["previous"])
+                if not old or not old.get("native") or old["base"] != s["base"]:
+                    raise ValueError("No matching native save")
+                old.pop("pending", None)
+                self.j.put(s["id"], old)
+                return native.play(self, old)
             if s["mode"] == "recover":
                 if (
                     version(Path(self.cfg["bds"]) / "bedrock_server.exe")
@@ -187,25 +198,53 @@ class Host:
                 self.scoped("saving")
                 self.save(record, Path(record["world"]), True)
                 return
-            prepare(Path(self.cfg["bds"]), work, policy)
-            dest = work / "worlds/WorldSync"
+            if direct:
+                if not s["base"]:
+                    raise RuntimeError("Import a world before starting")
+                work.mkdir(parents=True, exist_ok=True)
+                folder = Path(self.cfg.get("worlds") or native.worlds())
+                folder.mkdir(parents=True, exist_ok=True)
+                if folder.name != "minecraftWorlds" or folder.is_symlink() or folder.is_junction():
+                    raise ValueError("Invalid Bedrock directory")
+                dest = folder.parent / ("WorldSync-stage-" + s["id"])
+            else:
+                prepare(Path(self.cfg["bds"]), work, policy)
+                dest = work / "worlds/WorldSync"
             if s["base"]:
                 self.status = "Downloading revision " + str(s["base"])
                 r = self.scoped("download")
                 if r["version"] != policy["version"]:
                     raise ValueError("BDS mismatch")
                 archive = work / "master.zip"
-                with (
-                    requests.get(r["url"], stream=True, timeout=30) as response,
-                    archive.open("xb") as f,
-                ):
-                    response.raise_for_status()
-                    for chunk in response.iter_content(1024**2):
-                        self.guard()
-                        f.write(chunk)
+                for cached in self.data.glob("*.zip"):
+                    self.guard()
+                    if cached.is_file() and cached.stat().st_size == r["bytes"] and sha(cached) == r["sha"]:
+                        archive = cached
+                        break
+                else:
+                    with (
+                        requests.get(r["url"], stream=True, timeout=30) as response,
+                        archive.open("xb") as f,
+                    ):
+                        response.raise_for_status()
+                        for chunk in response.iter_content(1024**2):
+                            self.guard()
+                            f.write(chunk)
                 if archive.stat().st_size != r["bytes"]:
                     raise ValueError("Incomplete download")
                 unpack(archive, dest, r["sha"])
+                if direct:
+                    native.label(dest)
+                    self.guard()
+                    target = folder / ("WS" + s["id"][:10])
+                    saved = folder.parent / ("WorldSync-saved-" + s["id"])
+                    if target.exists() or saved.exists():
+                        raise FileExistsError("Session path occupied")
+                    dest.rename(target)
+                    record = dict(native=True, world=str(target), saved=str(saved),
+                                  base=s["base"], version=policy["version"])
+                    self.j.put(s["id"], record)
+                    return native.play(self, record)
             record = dict(world=str(dest), base=s["base"], version=policy["version"])
             self.j.put(s["id"], record)
             self.guard()
@@ -239,7 +278,7 @@ class Host:
                         output = "\n".join(l for t, l in list(b.lines) if t >= start)
                         ok = bool(output) and "ERROR" not in output
                     elif action == "configure":
-                        policy = cmd["value"]
+                        policy = dict(cmd["value"], host_address=self.cfg.get("address"))
                         configure(work, policy)
                         b.send("allowlist reload")
                         for n in policy["bans"]:
@@ -372,7 +411,7 @@ class Host:
                     self.status = "Confirming checksum"
                     self.scoped("verify", op=op, sha=job["sha"])
                 time.sleep(3)
-            except requests.RequestException:
+            except requests.RequestException as error:
                 self.guard()
                 self.status = "Transfer paused · retrying"
                 self.retry.wait(5)
