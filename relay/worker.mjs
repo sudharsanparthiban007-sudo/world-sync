@@ -41,10 +41,15 @@ export default {
       }
       const stream=new FixedLengthStream(size);
       const pump=async()=>{
+        // Open the next streams while forwarding this one, retaining byte order.
+        const pending=[];
+        const open=i=>env.SAVES.get(id(i+1,parts[i]),"stream").catch(()=>null);
+        for(let i=0;i<Math.min(3,parts.length);i++) pending.push(open(i));
         for(let i=0;i<parts.length;i++){
-          const part=await env.SAVES.get(id(i+1,parts[i]),"stream");
+          const part=await pending.shift();
           if(!part) throw new Error("Pending replication");
           await part.pipeTo(stream.writable,{preventClose:true});
+          if(i+3<parts.length) pending.push(open(i+3));
         }
         await stream.writable.close();
       };
