@@ -362,7 +362,7 @@ def access(w, c, t, path, p, identity, device, ip):
             conflict(r["status"] == "verified")
             if path == "admin/download":
                 audit(c, identity, path, target)
-                return dict(url=sign(r["key"]))
+                return dict(url=read_url(r))
             conflict(
                 state == "Idle"
                 and n != rev
@@ -421,7 +421,7 @@ def access(w, c, t, path, p, identity, device, ip):
 
             def grant(n):
                 r = hist[str(n)]
-                return dict(sha=r["sha"], bytes=r["bytes"], url=sign(r["key"]))
+                return dict(sha=r["sha"], bytes=r["bytes"], url=read_url(r))
 
             return dict(before=grant(rev), source=grant(s["source"]))
         if path == "agent/init":
@@ -465,7 +465,7 @@ def access(w, c, t, path, p, identity, device, ip):
         conflict(state == "Starting" and rev and s["mode"] == "play")
         r = hist[str(rev)]
         return dict(
-            url=sign(r["key"]), sha=r["sha"], bytes=r["bytes"], version=r["version"]
+            url=read_url(r), sha=r["sha"], bytes=r["bytes"], version=r["version"]
         )
     elif path == "agent/online":
         conflict(state == "Starting" and s["mode"] == "play")
@@ -535,6 +535,8 @@ def upload(w, c, t, path, p, s):
             final=final,
             activity=t,
             dest=key,
+            mirror=bool(os.getenv("RELAY_SIGNING_KEY") and b2_region()
+                        and p["bytes"] <= RELAY_LIMIT),
         )
         if final:
             w["state"] = "Syncing"
@@ -543,7 +545,7 @@ def upload(w, c, t, path, p, s):
         if path == "agent/verify":
             need(p["sha"] == u["sha"], 422, "Readback mismatch")
             return lambda: finish(u)
-        return dict(status="verifying", url=sign(u["key"]))
+        return dict(status="verifying", url=read_url(u))
     if u["status"] != "sending":
         return dict(status=u["status"], revision=u.get("revision"))
     u["activity"] = t
@@ -552,18 +554,29 @@ def upload(w, c, t, path, p, s):
     if path == "agent/part":
         n = p["part"]
         need(isinstance(n, int) and 1 <= n <= count, 422, "Invalid part")
-        return dict(
-            url=sign(
-                u["key"],
-                UploadId=u["mp"],
-                PartNumber=n,
-                ContentLength=min(PART, u["bytes"] - (n - 1) * PART),
-            )
-        )
+        length = min(PART, u["bytes"] - (n - 1) * PART)
+        url = sign(u["key"], UploadId=u["mp"], PartNumber=n, ContentLength=length)
+        if u.get("mirror"):
+            u.setdefault("issued", {})[str(n)] = t
+            url = relay_url("PUT", op, n=n, size=length, upload=url)
+        return dict(url=url)
     need(path in ("agent/init", "agent/complete"))
     parts = []
     for page in r2().get_paginator("list_parts").paginate(**params):
         parts.extend(page.get("Parts", []))
+    if u.get("mirror") and parts:
+        tags = [""] * count
+        for entry in parts:
+            tags[entry["PartNumber"] - 1] = entry["ETag"].strip('"')
+        result = requests.head(relay_url("HEAD", op, parts=tags), timeout=12)
+        if result.status_code == 404:
+            # Let KV listings converge before reissuing recently uploaded parts.
+            missing = {int(i) for i in result.headers.get("X-Missing", "").split(",") if i}
+            if not missing or any(t - u.get("issued", {}).get(str(i), 0) < 90 for i in missing):
+                raise Failure(503, "Waiting for cloud replication. Retrying automatically.")
+            parts = [x for x in parts if x["PartNumber"] not in missing] if missing else []
+        else:
+            result.raise_for_status()
     if path == "agent/init":
         return dict(status="sending", size=PART, parts=[a["PartNumber"] for a in parts])
     need(
@@ -579,8 +592,10 @@ def upload(w, c, t, path, p, s):
         status="queued",
         parts=[dict(PartNumber=a["PartNumber"], ETag=a["ETag"]) for a in parts],
     )
+    if u.get("mirror"):
+        u["relay"] = dict(op=op, parts=tags)
     u.update(status="verifying", etag=seal(u))
-    return dict(status="verifying", url=sign(u["key"]))
+    return dict(status="verifying", url=read_url(u))
 
 
 def storage_ready():
@@ -602,6 +617,7 @@ def config():
         key=os.getenv("SUPABASE_PUBLISHABLE_KEY"),
         version=contract["version"],
         storage=storage_ready(),
+        relay=bool(os.getenv("RELAY_SIGNING_KEY") and b2_region()),
         owner=bool(os.getenv("ADMIN_USER_ID")),
     )
 

@@ -165,3 +165,27 @@ def retained(w):
         (int(k) for k, r in w["history"].items() if r["status"] == "verified"),
         reverse=True,
     )[:11]
+
+# Only short-lived, operation-specific grants leave the application server.
+RELAY = "https://worldsync-relay.worldsync-vzndrgho.workers.dev"
+RELAY_LIMIT = 450_000_000
+
+
+def relay_url(method, op, **params):
+    import base64
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+    def enc(value):
+        return base64.urlsafe_b64encode(value).decode().rstrip("=")
+
+    body = json.dumps(dict(method=method, op=op, exp=int(time.time()) + 600,
+                           **params), separators=(",", ":")).encode()
+    key = Ed25519PrivateKey.from_private_bytes(bytes.fromhex(os.environ["RELAY_SIGNING_KEY"]))
+    return RELAY + "/" + enc(body) + "." + enc(key.sign(body))
+
+
+def read_url(record):
+    relay = record.get("relay")
+    if relay:
+        return relay_url("GET", **relay, size=record["bytes"])
+    return sign(record["key"])

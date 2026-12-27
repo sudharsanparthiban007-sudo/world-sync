@@ -2,6 +2,7 @@
 
 from .store import *
 from botocore.exceptions import ClientError
+import requests
 
 
 def publish(w, c, t, u, restore=False):
@@ -21,6 +22,11 @@ def publish(w, c, t, u, restore=False):
         source=None if u.get("manual") else u.get("source"),
         actor=s.get("actor", s["device"]),
     )
+    if u.get("relay"):
+        w["history"][str(rev)]["relay"] = u["relay"]
+    previous = w["history"].get(str(rev - 1), {}).pop("relay", None)
+    if previous:
+        w.setdefault("relay_gc", {})[previous["op"]] = previous
     w["rev"] = rev
     audit(
         c,
@@ -85,19 +91,32 @@ def remove_package(record):
 
 
 def finish(u):
+    if u.get("relay"):
+        with requests.get(read_url(u), stream=True, timeout=60) as response:
+            response.raise_for_status()
+            h = hashlib.sha256()
+            size = 0
+            for chunk in response.iter_content(1024**2):
+                size += len(chunk)
+                h.update(chunk)
+        return commit_verified(u, size, h.hexdigest())
     # Stream storage directly to a digest. No upload/download goes through the web API.
     obj = r2().get_object(Bucket=bucket(), Key=u["key"], IfMatch=u["etag"])
     h = hashlib.sha256()
     with obj["Body"] as stream:
         while chunk := stream.read(1024**2):
             h.update(chunk)
+    return commit_verified(u, obj["ContentLength"], h.hexdigest())
+
+
+def commit_verified(u, size, checksum):
     with transaction() as (w, c, t):
         job = w["uploads"][u["op"]]
         if job["status"] == "done":
             return dict(status="done", revision=job["revision"])
         if not fence(w, u, t) or job["status"] != "verifying":
             return dict(status="failed")
-        if obj["ContentLength"] != u["bytes"] or h.hexdigest() != u["sha"]:
+        if size != u["bytes"] or checksum != u["sha"]:
             job.update(status="failed")
             audit(c, u["device"], "package rejected", u["op"], "sha256 mismatch")
             if u["final"]:
@@ -115,6 +134,13 @@ def finish(u):
 
 
 def cleanup():
+    with transaction() as (w, c, t):
+        old = next(iter(w.get("relay_gc", {}).values()), None)
+    if old:
+        response = requests.delete(relay_url("DELETE", **old), timeout=40)
+        if response.ok:
+            with transaction() as (w, c, t):
+                w["relay_gc"].pop(old["op"], None)
     with transaction() as (w, c, t):
         if w["state"] != "Idle":
             return
@@ -168,6 +194,8 @@ def cleanup():
                         continue
                     job["status"] = "abandoned"
                 remove_package(job)
+                if job.get("mirror") or job.get("relay"):
+                    w.setdefault("relay_gc", {})[op] = dict(op=op, parts=[])
                 job["clean"] = True
                 job.pop("parts", None)
             except Exception:
