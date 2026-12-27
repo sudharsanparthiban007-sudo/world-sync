@@ -2,7 +2,7 @@ import os, time, json, secrets, hashlib, uuid
 from contextlib import contextmanager
 import psycopg
 from psycopg.types.json import Jsonb
-import boto3
+import boto3, re
 from botocore.config import Config
 from functools import lru_cache
 
@@ -23,16 +23,24 @@ def bucket():
     return os.environ["R2_BUCKET"]
 
 
+def b2_region():
+    m = re.fullmatch(
+        r"https://s3\.([a-z0-9-]+)\.backblazeb2\.com/?", os.getenv("R2_ENDPOINT", "")
+    )
+    return m.group(1) if m else None
+
+
 @lru_cache
 def r2():
     return boto3.client(
         "s3",
-        region_name=os.getenv("R2_REGION", "auto"),
+        region_name=b2_region() or os.getenv("R2_REGION", "auto"),
         endpoint_url=os.environ["R2_ENDPOINT"],
         aws_access_key_id=os.environ["R2_ACCESS_KEY_ID"],
         aws_secret_access_key=os.environ["R2_SECRET_ACCESS_KEY"],
         config=Config(
             signature_version="s3v4",
+            s3={"addressing_style": "path"},
             connect_timeout=4,
             read_timeout=12,
             retries={"max_attempts": 1},

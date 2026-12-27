@@ -16,6 +16,7 @@ def publish(w, c, t, u, restore=False):
         bytes=u["bytes"],
         sha=u["sha"],
         key=u["dest"],
+        storage_version=u.get("storage_version"),
         status="verified",
         source=None if u.get("manual") else u.get("source"),
         actor=s.get("actor", s["device"]),
@@ -52,7 +53,30 @@ def seal(u):
     meta = r2().head_object(**args)
     if meta["ContentLength"] != u["bytes"]:
         raise ValueError("Length mismatch")
+    if meta.get("VersionId"):
+        u["storage_version"] = meta["VersionId"]
+    elif b2_region():
+        raise ValueError("B2 version ID missing")
     return meta["ETag"]
+
+
+def remove_package(record):
+    args = dict(Bucket=bucket(), Key=record["key"])
+    version = record.get("storage_version")
+    if b2_region() and not version:
+        # The multipart operation may already have been aborted without creating an object.
+        try:
+            meta = r2().head_object(**args)
+        except ClientError as exc:
+            if exc.response["Error"]["Code"] in ("NoSuchKey", "404"):
+                return
+            raise
+        if not record.get("mp") or meta.get("VersionId") != record["mp"]:
+            raise ValueError("Unidentified B2 version; keeping file")
+        version = meta["VersionId"]
+    if version:
+        args["VersionId"] = version
+    r2().delete_object(**args)
 
 
 def finish(u):
@@ -116,7 +140,7 @@ def cleanup():
             ):
                 continue
             try:
-                r2().delete_object(Bucket=bucket(), Key=key)
+                remove_package(w["history"][n])
                 w["history"][n]["status"] = "deleted"
                 audit(c, "worker", "removed", n)
             except Exception:
@@ -138,7 +162,7 @@ def cleanup():
                     if any(r["key"] == u["key"] for r in w["history"].values()):
                         continue
                     job["status"] = "abandoned"
-                r2().delete_object(Bucket=bucket(), Key=u["key"])
+                remove_package(job)
                 job["clean"] = True
                 job.pop("parts", None)
             except Exception:

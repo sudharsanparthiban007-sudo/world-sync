@@ -52,6 +52,9 @@ def restore(k):
 
 def run():
     r2().create_bucket(Bucket=bucket())
+    r2().put_bucket_versioning(
+        Bucket=bucket(), VersioningConfiguration={"Status": "Enabled"}
+    )
     (d, k), (a, ka), (b, kb) = setup()
     for key in (k, ka, kb):
         call(key, "agent/poll")
@@ -103,6 +106,9 @@ def run():
             len([r for r in w["history"].values() if r["status"] == "verified"]) == 11
         )
     assert r2().list_objects_v2(Bucket=bucket())["KeyCount"] == 11
+    versions = r2().list_object_versions(Bucket=bucket())
+    assert len(versions["Versions"]) == 11 and not versions.get("DeleteMarkers")
+    print("PASS exact version removal without retained hidden objects")
     call("owner", "admin/delete", 409, revision=13, confirm="REVISION 13", sure=True)
     call(k, "agent/poll")
     call("owner", "admin/restore", revision=5, confirm="REVISION 5", sure=True)
