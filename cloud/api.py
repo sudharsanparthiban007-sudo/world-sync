@@ -545,21 +545,23 @@ def upload(w, c, t, path, p, s):
         if path == "agent/verify":
             need(p["sha"] == u["sha"], 422, "Readback mismatch")
             return lambda: finish(u)
-        return dict(status="verifying", url=read_url(u))
+        return dict(status="verifying", url=read_url(u), cloud_hash=bool(u.get("relay")))
     if u["status"] != "sending":
         return dict(status=u["status"], revision=u.get("revision"))
     u["activity"] = t
     params = dict(Bucket=bucket(), Key=u["key"], UploadId=u["mp"])
     count = (u["bytes"] + PART - 1) // PART
-    if path == "agent/part":
-        n = p["part"]
+    def part_url(n):
         need(isinstance(n, int) and 1 <= n <= count, 422, "Invalid part")
         length = min(PART, u["bytes"] - (n - 1) * PART)
         url = sign(u["key"], UploadId=u["mp"], PartNumber=n, ContentLength=length)
         if u.get("mirror"):
             u.setdefault("issued", {})[str(n)] = t
             url = relay_url("PUT", op, n=n, size=length, upload=url)
-        return dict(url=url)
+        return url
+
+    if path == "agent/part":
+        return dict(url=part_url(p["part"]))
     need(path in ("agent/init", "agent/complete"))
     parts = []
     for page in r2().get_paginator("list_parts").paginate(**params):
@@ -578,7 +580,11 @@ def upload(w, c, t, path, p, s):
         else:
             result.raise_for_status()
     if path == "agent/init":
-        return dict(status="sending", size=PART, parts=[a["PartNumber"] for a in parts])
+        done = [a["PartNumber"] for a in parts]
+        result = dict(status="sending", size=PART, parts=done)
+        if p.get("batch") is True and count <= 32:
+            result["urls"] = {str(n): part_url(n) for n in range(1, count+1) if n not in done}
+        return result
     need(
         len(parts) == count
         and all(
@@ -595,7 +601,7 @@ def upload(w, c, t, path, p, s):
     if u.get("mirror"):
         u["relay"] = dict(op=op, parts=tags)
     u.update(status="verifying", etag=seal(u))
-    return dict(status="verifying", url=read_url(u))
+    return dict(status="verifying", url=read_url(u), cloud_hash=bool(u.get("relay")))
 
 
 def storage_ready():

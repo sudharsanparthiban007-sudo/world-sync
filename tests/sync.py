@@ -25,12 +25,14 @@ def send(k, s, data, final=True, bad=False):
         bytes=len(data),
         final=final,
     )
-    size = call(k, "agent/init", **init)["size"]
+    batch = call(k, "agent/init", batch=True, **init)
+    size = batch["size"]
     for i in range(0, len(data), size):
         n = i // size + 1
-        url = call(k, "agent/part", part=n, **args)["url"]
+        url = batch["urls"][str(n)] if n > 1 else call(k, "agent/part", part=n, **args)["url"]
         requests.put(url, data=data[i : i + size], timeout=10).raise_for_status()
-        assert n in call(k, "agent/init", **init)["parts"]
+        resumed = call(k, "agent/init", batch=True, **init)
+        assert n in resumed["parts"] and str(n) not in resumed["urls"]
     call(k, "agent/complete", **args)
     call(k, "agent/verify", sha=init["sha"], **args)
     result = call(k, "agent/result", op=op)

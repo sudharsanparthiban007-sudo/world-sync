@@ -1,6 +1,8 @@
 from .world import *
 from . import native
 import sqlite3, uuid, requests
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from tempfile import TemporaryDirectory
 
 
 class Journal:
@@ -360,12 +362,43 @@ class Host:
         unpack(archive, dst / "check", grant["sha"])
         return archive
 
+    def upload_parts(self, record, file, info):
+        job = record["pending"]
+        size = info["size"]
+        count = (job["bytes"] + size - 1) // size
+        completed = set(info["parts"])
+        urls = info.get("urls", {})
+
+        def send(n):
+            self.guard()
+            url = urls.get(str(n)) or self.scoped("part", op=job["op"], part=n)["url"]
+            with file.open("rb") as source:
+                source.seek((n - 1) * size)
+                data = source.read(size)
+            self.guard()
+            requests.put(url, data=data, timeout=100, allow_redirects=False).raise_for_status()
+
+        # The main thread owns the journal. Cloud part listings govern resume.
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            tasks = {pool.submit(send, n): n for n in range(1, count+1) if n not in completed}
+            try:
+                for task in as_completed(tasks):
+                    task.result()
+                    completed.add(tasks[task])
+                    self.status = f"Uploading {100 * len(completed) // count}%"
+                    record["part"] = len(completed)
+                    self.j.put(self.session["id"], record)
+            finally:
+                for task in tasks:
+                    task.cancel()
+
     def transfer(self, record):
         job = record["pending"]
         op = job["op"]
         file = self.data / (op + ".zip")
         if sha(file) != job["sha"]:
             raise ValueError("Changed archive")
+        checked = False
         while True:
             try:
                 try:
@@ -384,33 +417,27 @@ class Host:
                     raise ValueError("Package rejected")
                 self.guard()
                 if info["status"] == "sending":
-                    info = self.scoped("init", **job)
+                    info = self.scoped("init", batch=True, **job)
                     if info["status"] != "sending":
                         continue
-                    with file.open("rb") as f:
-                        for i in range(0, job["bytes"], info["size"]):
-                            n = i // info["size"] + 1
-                            if n in info["parts"]:
-                                continue
-                            self.guard()
-                            self.status = f"Uploading {100 * i // job['bytes']}%"
-                            url = self.scoped("part", op=op, part=n)["url"]
-                            f.seek(i)
-                            requests.put(
-                                url, data=f.read(info["size"]), timeout=90
-                            ).raise_for_status()
-                            record["part"] = n
-                            self.j.put(self.session["id"], record)
+                    self.upload_parts(record, file, info)
                 self.status = "Verifying cloud copy"
                 grant = self.scoped("complete", op=op)
                 if grant["status"] == "verifying":
-                    from tempfile import TemporaryDirectory
-
-                    with TemporaryDirectory(dir=self.data) as tmp:
-                        self.readback(dict(grant, **job), Path(tmp) / "check")
+                    if not checked:
+                        with TemporaryDirectory(dir=self.data) as tmp:
+                            dest = Path(tmp) / "check"
+                            if grant.get("cloud_hash") and record.get("native"):
+                                # The API reads the full remote object and compares
+                                # its length and SHA-256 before publishing. Validate
+                                # the exact local archive against that same manifest.
+                                unpack(file, dest, job["sha"])
+                            else:
+                                self.readback(dict(grant, **job), dest)
+                        checked = True
+                    self.guard()
                     self.status = "Confirming checksum"
                     self.scoped("verify", op=op, sha=job["sha"])
-                time.sleep(3)
             except requests.RequestException as error:
                 self.guard()
                 self.status = "Transfer paused · retrying"
