@@ -261,6 +261,8 @@ class Host:
                     saved = folder.parent / ("WorldSync-saved-" + s["id"])
                     if target.exists() or saved.exists():
                         raise FileExistsError("Session path occupied")
+                    native.wait_for_exit(self)
+                    self.guard()
                     dest.rename(target)
                     record = dict(native=True, playerKey=r.get("playerKey"), world=str(target), saved=str(saved),
                                   base=s["base"], version=policy["version"])

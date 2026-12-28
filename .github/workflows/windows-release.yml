@@ -24,6 +24,8 @@ jobs:
           if ($LASTEXITCODE) { throw 'Archive safety checks failed' }
           python -m tests.delta
           if ($LASTEXITCODE) { throw 'Incremental sync checks failed' }
+          python -m tests.native
+          if ($LASTEXITCODE) { throw 'Native launch and save checks failed' }
           python -m tests.players
           if ($LASTEXITCODE) { throw 'Player isolation checks failed' }
           python -m tests.profiles

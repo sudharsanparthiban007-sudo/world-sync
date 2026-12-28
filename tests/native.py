@@ -23,6 +23,22 @@ def run():
         stop = threading.Event()
         host = SimpleNamespace(guard=lambda:None, j=SimpleNamespace(put=lambda *args:None),
                                session={"id":"test"},stop_requested=stop,quit=stop)
+        from unittest.mock import patch
+        with (
+            patch.object(native, "game_running", side_effect=[True, True, False]) as running,
+            patch.object(native.os, "startfile") as launch,
+            patch.object(native.time, "sleep") as pause,
+        ):
+            native.launch_ready(host, world)
+            assert running.call_count == 3 and pause.call_count == 2
+            launch.assert_called_once()
+        with patch.object(native, "game_running", return_value=False), patch.object(native.os, "startfile") as launch:
+            native.launch_ready(host, world)
+            launch.assert_called_once()
+            stop.set()
+            native.launch_ready(host, world)
+            launch.assert_called_once()
+            stop.clear()
         with log.open("ab") as stream:
             assert native.busy(world)
             worker = threading.Thread(target=native.monitor,args=(host,world,record),daemon=True)

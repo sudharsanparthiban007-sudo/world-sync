@@ -107,6 +107,42 @@ def monitor(host, root, record):
         time.sleep(1)
 
 
+def game_running():
+    import subprocess
+    tasklist = Path(os.environ["SystemRoot"]) / "System32" / "tasklist.exe"
+    output = subprocess.check_output(
+        [str(tasklist), "/FI", "IMAGENAME eq Minecraft.Windows.exe", "/FO", "CSV", "/NH"],
+        creationflags=subprocess.CREATE_NO_WINDOW, timeout=8,
+    )
+    return any(line.lower().startswith(b'"minecraft.windows.exe",') for line in output.splitlines())
+
+
+def wait_for_exit(host):
+    # Activating a running Bedrock instance can leave its old world list cached.
+    while game_running():
+        host.guard()
+        if host.quit.is_set() or host.stop_requested.is_set():
+            return False
+        host.status = "Save & Quit, then close Minecraft. WorldSync will reopen it automatically."
+        time.sleep(1)
+    host.guard()
+    return not (host.quit.is_set() or host.stop_requested.is_set())
+
+
+def launch_ready(host, root):
+    # Check the final profile directory, not the temporary download path.
+    host.status = "Checking Minecraft world folder"
+    check(root)
+    if root not in root.parent.iterdir() or (root / "levelname.txt").read_bytes() != TITLE.encode():
+        raise ValueError("Staged world is missing from the Minecraft profile")
+    if busy(root):
+        return
+    if not wait_for_exit(host):
+        return
+    host.status = "Starting Minecraft"
+    os.startfile(r"shell:AppsFolder\Microsoft.MinecraftUWP_8wekyb3d8bbwe!Game")
+
+
 def play(host, record):
     root = Path(record["world"])
     saved = Path(record["saved"])
@@ -114,8 +150,8 @@ def play(host, record):
         if not root.exists():
             raise RuntimeError("Missing local Bedrock world")
         if not record.get("launched"):
+            launch_ready(host, root)
             host.status = "Open Play → Worlds → " + TITLE
-            os.startfile(r"shell:AppsFolder\Microsoft.MinecraftUWP_8wekyb3d8bbwe!Game")
             record["launched"] = True
             host.j.put(host.session["id"], record)
         if host.api("poll")["state"] == "Starting":
