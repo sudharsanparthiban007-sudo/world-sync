@@ -1,5 +1,7 @@
 """Reuse exact compressed ZIP payloads. ZIP headers and metadata travel literally."""
 import hashlib
+import threading
+import time
 import os
 import struct
 import zipfile
@@ -78,7 +80,7 @@ def encode(data, spans):
     return bytes(result)
 
 
-def rebuild(cache, target, grant, guard):
+def rebuild(cache, target, grant, guard, progress=None):
     from .world import sha
     old = lookup(index(cache))
     total = grant["bytes"]
@@ -86,6 +88,18 @@ def rebuild(cache, target, grant, guard):
              for i in range(0, total, PART)]
     if not any(o >= 0 for spans in plans for o, _ in spans):
         return False
+
+    needed = sum(count for spans in plans for offset, count in spans if offset < 0)
+    received = [0] * len(plans)
+    lock = threading.Lock()
+
+    def report(n, count):
+        if progress:
+            with lock:
+                received[n] = count
+                progress(f"Downloading changes · {sum(received)/1e6:.1f} of {needed/1e6:.1f} MB")
+
+    report(0, 0)
 
     def fetch(item):
         n, spans = item
@@ -100,9 +114,29 @@ def rebuild(cache, target, grant, guard):
             raise ValueError("Too fragmented")
         payload = b""
         if ranges:
-            response = requests.get(grant["url"], params={"part":n, "ranges":",".join(map(str, ranges))}, timeout=60)
-            response.raise_for_status()
-            payload = response.content
+            params = {"part":n, "ranges":",".join(map(str, ranges))}
+            expected = sum(ranges[1::2])
+            for attempt in range(3):
+                guard()
+                payload = bytearray()
+                try:
+                    with requests.get(grant["url"], params=params, timeout=(10, 45), stream=True) as response:
+                        response.raise_for_status()
+                        for chunk in response.iter_content(128 * 1024):
+                            guard()
+                            payload.extend(chunk)
+                            if len(payload) > expected:
+                                raise ValueError("Oversized range")
+                            report(n, len(payload))
+                    if len(payload) != expected:
+                        raise requests.ConnectionError("Incomplete part")
+                    break
+                except requests.RequestException as exc:
+                    status = getattr(exc.response, "status_code", None)
+                    if attempt == 2 or (status and status < 500 and status not in (408, 429)):
+                        raise
+                    report(n, 0)
+                    time.sleep(2 ** attempt)
         with cache.open("rb") as src, tmp.open("r+b") as dst:
             dst.seek(n * PART)
             pos = 0
@@ -126,6 +160,8 @@ def rebuild(cache, target, grant, guard):
     try:
         with ThreadPoolExecutor(max_workers=4) as pool:
             list(pool.map(fetch, enumerate(plans)))
+        if progress:
+            progress("Verifying rebuilt world")
         if sha(tmp) != grant["sha"]:
             raise ValueError("Reconstructed checksum mismatch")
         tmp.rename(target)
@@ -134,7 +170,7 @@ def rebuild(cache, target, grant, guard):
         tmp.unlink(missing_ok=True)
 
 
-def download(root, target, grant, guard):
+def download(root, target, grant, guard, progress=None):
     if not grant.get("blocks"):
         return False
     candidates = list(root.glob("*.zip")) + list(root.glob("*/master.zip"))
@@ -143,7 +179,7 @@ def download(root, target, grant, guard):
         if cached == target or not cached.is_file():
             continue
         try:
-            if rebuild(cached, target, grant, guard):
+            if rebuild(cached, target, grant, guard, progress):
                 return True
         except (zipfile.BadZipFile, OSError, ValueError, struct.error):
             guard()

@@ -232,7 +232,9 @@ class Host:
                         break
                 else:
                     self.status = "Checking cached world files"
-                    if not delta.download(self.data, archive, r, self.guard):
+                    def progress(message):
+                        self.status = message
+                    if not delta.download(self.data, archive, r, self.guard, progress):
                         self.status = "Downloading full world"
                         with (
                             requests.get(r["url"], stream=True, timeout=30) as response,
@@ -242,11 +244,14 @@ class Host:
                             for chunk in response.iter_content(1024**2):
                                 self.guard()
                                 f.write(chunk)
+                                self.status = f"Downloading world · {f.tell()/1e6:.1f} of {r['bytes']/1e6:.1f} MB"
                 if archive.stat().st_size != r["bytes"]:
                     raise ValueError("Incomplete download")
+                self.status = "Verifying and unpacking world"
                 unpack(archive, dest, r["sha"])
                 if direct:
                     if r.get("playerKey"):
+                        self.status = "Matching Xbox inventory"
                         if players.xbox_index(dest).get(players.xbox_profile(folder)) != r["playerKey"]:
                             raise ValueError("Xbox profile changed or does not match this inventory")
                         players.stage(dest, r["playerKey"], r.get("legacyPlayer", False))

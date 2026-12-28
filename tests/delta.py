@@ -47,7 +47,19 @@ def run():
             def raise_for_status(self):
                 pass
 
-        def get(url,params,timeout):
+            def __enter__(self):
+                return self
+            def __exit__(self, *args):
+                pass
+            def iter_content(self, size):
+                yield self.content
+
+        attempts = {}
+        def get(url,params,timeout,stream):
+            n = params["part"]
+            attempts[n] = attempts.get(n, 0) + 1
+            if n == 0 and attempts[n] == 1:
+                raise delta.requests.Timeout()
             start = params["part"] * delta.PART
             rs = list(map(int,params["ranges"].split(",")))
             r = Response()
@@ -56,7 +68,10 @@ def run():
 
         with patch.object(delta,"PART",65536),patch.object(delta.requests,"get",get):
             grant["blocks"] = delta.index(new)
-            assert delta.rebuild(old,dst,grant,lambda:None)
+            messages = []
+            assert delta.rebuild(old,dst,grant,lambda:None,messages.append)
+            assert messages[0].startswith("Downloading changes") and messages[-1].startswith("Verifying")
+            assert attempts[0] == 2 and all(v == 1 for k,v in attempts.items() if k)
             assert dst.read_bytes()==expected
             bad = root/"bad.zip"
             try:

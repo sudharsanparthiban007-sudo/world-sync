@@ -78,7 +78,7 @@ def install():
     with winreg.CreateKey(winreg.HKEY_CURRENT_USER, unkey) as key:
         for k, v in dict(
             DisplayName="WorldSync V2 Host",
-            DisplayVersion="2.3.3",
+            DisplayVersion="2.3.4",
             UninstallString=f'"{exe}" --uninstall',
             ModifyPath=f'"{exe}" --repair',
         ).items():
@@ -143,10 +143,10 @@ def diagnostics(cfg):
 def setup():
     old = json.loads(config.read_text()) if config.exists() else {}
     root = tk.Tk()
-    root.title("WorldSync 2.3.3 • Minecraft for Windows")
+    root.title("WorldSync 2.3.4 • Minecraft for Windows")
     panel = ttk.Frame(root, padding=24)
     panel.pack(fill="both", expand=True)
-    ttk.Label(panel, text="WorldSync 2.3.3 · Set up your host PC", font=("Segoe UI", 18, "bold")).pack(
+    ttk.Label(panel, text="WorldSync 2.3.4 · Set up your host PC", font=("Segoe UI", 18, "bold")).pack(
         anchor="w"
     )
     ttk.Label(
