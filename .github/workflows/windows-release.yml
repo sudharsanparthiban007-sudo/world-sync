@@ -52,4 +52,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           sha256sum -c SHA256SUMS.txt
-          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --title "WorldSync Host $GITHUB_REF_NAME" --notes "Unsigned Windows x64 installer. Verify the SHA-256 before running. Pair only a trusted PC. Install Minecraft for Windows and open it once before pairing." WorldSyncSetup.exe SHA256SUMS.txt
+          installer="WorldSyncSetup-$GITHUB_REF_NAME.exe"
+          cp WorldSyncSetup.exe "$installer"
+          sha256sum "$installer" >> SHA256SUMS.txt
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --title "WorldSync Host $GITHUB_REF_NAME" --notes "Unsigned Windows x64 installer. Verify the SHA-256 before running. Pair only a trusted PC. Install Minecraft for Windows and open it once before pairing." WorldSyncSetup.exe "$installer" SHA256SUMS.txt

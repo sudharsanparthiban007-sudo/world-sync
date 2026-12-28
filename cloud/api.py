@@ -97,7 +97,7 @@ def player_issue(w, did):
     pc = w["devices"][did]
     if w.get("autoXbox"):
         if pc.get("playerProtocol") != 2:
-            return "Install WorldSync 2.3.1 on this PC for automatic Xbox linking."
+            return "Install WorldSync 2.3.1 or newer on this PC for automatic Xbox linking."
         if not pc.get("profileHash"):
             return "Sign in to Minecraft for Windows and close the game once to refresh your Xbox profile."
         match = w["history"][str(w["rev"])].get("xboxIndex", {}).get(pc["profileHash"])
