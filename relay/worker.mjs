@@ -72,10 +72,26 @@ export default {
       if(req.method==="HEAD"){
         const keys=await env.SAVES.list({prefix:op+"/"});
         const names=new Set(keys.keys.map(k=>k.name));
-        const missing=parts.flatMap((tag,i)=>tag&&!names.has(id(i+1,tag))?[i+1]:[]);
+        const pending=parts.flatMap((tag,i)=>tag&&!names.has(id(i+1,tag))?[i+1]:[]);
+        const missing=[];
+        // A list can lag a successful write. Check the exact key before retrying.
+        for(let j=0;j<pending.length;j+=4){
+          await Promise.all(pending.slice(j,j+4).map(async i=>{
+            const item=await env.SAVES.get(id(i,parts[i-1]),"stream");
+            if(item) await item.cancel();
+            else missing.push(i);
+          }));
+        }
         return missing.length ? new Response(null,{status:404,headers:{"X-Missing":missing.join(",")}}):reply(200);
       }
       const query=new URL(req.url).searchParams;
+      if(query.has("chunk")){
+        const i=Number(query.get("chunk"));
+        if(!Number.isInteger(i)||i<0||i>=parts.length) return reply(400);
+        const part=await env.SAVES.get(id(i+1,parts[i]),"stream");
+        if(!part) return reply(503);
+        return new Response(part,{headers:{"Content-Type":"application/octet-stream","Cache-Control":"private, no-store"}});
+      }
       if(query.has("ranges")){
         const n=Number(query.get("part"));
         const spans=query.get("ranges").split(",").map(Number);
@@ -92,7 +108,9 @@ export default {
         for(let i=0;i<spans.length;i+=2) slices.push(new Uint8Array(src,spans[i],spans[i+1]));
         return new Response(new Blob(slices),{headers:{"Cache-Control":"private, no-store"}});
       }
+      if(req.method!=="GET") return reply(405);
       const stream=new FixedLengthStream(size);
+      const sink=stream.writable;
       const pump=async()=>{
         // Open the next streams while forwarding this one, retaining byte order.
         const pending=[];
@@ -101,10 +119,10 @@ export default {
         for(let i=0;i<parts.length;i++){
           const part=await pending.shift();
           if(!part) throw new Error("Pending replication");
-          await part.pipeTo(stream.writable,{preventClose:true});
+          await part.pipeTo(sink,{preventClose:true});
           if(i+3<parts.length) pending.push(open(i+3));
         }
-        await stream.writable.close();
+        await sink.close();
       };
       ctx.waitUntil(pump().catch(()=>stream.writable.abort()));
       return new Response(stream.readable,{headers:{"Content-Type":"application/zip","Cache-Control":"private, no-store","Content-Disposition":"attachment; filename=WorldSync.zip"}});

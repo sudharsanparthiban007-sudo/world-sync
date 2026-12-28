@@ -306,6 +306,10 @@
         ]
       }
     },
+    "/api/agent/check-current": {
+      "method": "POST",
+      "body": {"type": "object", "properties": {}}
+    },
     "/api/agent/poll": {
       "method": "POST",
       "body": {

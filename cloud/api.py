@@ -387,6 +387,20 @@ def access(w, c, t, path, p, identity, device, ip):
         audit(c, identity, path, target)
         return {}
     need(device)
+    if path == "agent/check-current":
+        need(admin)
+        conflict(state == "Idle" and rev and hist[str(rev)].get("relay"))
+        rate(w, identity, t)
+        record = hist[str(rev)]
+
+        def check_current():
+            from .worker import relay_checksum
+            start_time = time.monotonic()
+            length, checksum = relay_checksum(record)
+            return dict(revision=rev, seconds=round(time.monotonic()-start_time, 2),
+                        verified=length == record["bytes"] and checksum == record["sha"])
+
+        return check_current
     if path == "agent/poll":
         if not s or s["device"] != did or state == "Recovery required":
             return dict(session=None, state=state, port=w["settings"]["port"])
@@ -602,7 +616,7 @@ def upload(w, c, t, path, p, s):
             result.raise_for_status()
     if path == "agent/init":
         done = [a["PartNumber"] for a in parts]
-        result = dict(status="sending", size=PART, parts=done)
+        result = dict(status="sending", size=PART, parts=done, precheck=bool(u.get("mirror")))
         if p.get("batch") is True and count <= 32:
             result["urls"] = {str(n): part_url(n) for n in range(1, count+1) if n not in done}
             if incremental:

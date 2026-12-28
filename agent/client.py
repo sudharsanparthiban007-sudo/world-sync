@@ -436,7 +436,16 @@ class Host:
                     if info["status"] != "sending":
                         continue
                     info["local_blocks"] = blocks
-                    self.upload_parts(record, file, info)
+                    if record.get("native") and info.get("precheck") and not checked:
+                        # Validate the same immutable archive during the transfer.
+                        # Never seal or publish it if validation failed.
+                        with TemporaryDirectory(dir=self.data) as tmp, ThreadPoolExecutor(max_workers=1) as pool:
+                            validation = pool.submit(unpack, file, Path(tmp) / "check", job["sha"])
+                            self.upload_parts(record, file, info)
+                            validation.result()
+                        checked = True
+                    else:
+                        self.upload_parts(record, file, info)
                 self.status = "Verifying cloud copy"
                 grant = self.scoped("complete", op=op)
                 if grant["status"] == "verifying":

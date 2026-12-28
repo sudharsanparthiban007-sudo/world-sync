@@ -3,6 +3,7 @@
 from .store import *
 from botocore.exceptions import ClientError
 import requests
+from concurrent.futures import ThreadPoolExecutor
 
 
 def publish(w, c, t, u, restore=False):
@@ -93,16 +94,58 @@ def remove_package(record):
     r2().delete_object(**args)
 
 
+def relay_checksum(u):
+    """Read a bounded window in parallel, feeding SHA-256 in archive order."""
+    url = read_url(u)
+    count = len(u["relay"]["parts"])
+    part = 16 * 1024**2
+    def fetch(i):
+        length = min(part, u["bytes"] - i * part)
+        for attempt in range(2):
+            try:
+                with requests.get(url, params={"chunk": i},
+                                  timeout=(5, 25), stream=True) as response:
+                    response.raise_for_status()
+                    data = bytearray()
+                    for block in response.iter_content(1024**2):
+                        data.extend(block)
+                        if len(data) > length:
+                            raise requests.RequestException("Oversized relay part")
+                    if len(data) != length:
+                        raise requests.RequestException("Incomplete relay part")
+                    return data
+            except requests.RequestException:
+                if attempt:
+                    raise
+    h = hashlib.sha256()
+    size = 0
+    width = min(6, count)
+    with ThreadPoolExecutor(max_workers=width) as pool:
+        pending = [pool.submit(fetch, i) for i in range(width)]
+        for i in range(count):
+            data = pending.pop(0).result()
+            if i + width < count:
+                pending.append(pool.submit(fetch, i + width))
+            h.update(data)
+            size += len(data)
+    return size, h.hexdigest()
+
+
 def finish(u):
     if u.get("relay"):
-        with requests.get(read_url(u), stream=True, timeout=60) as response:
-            response.raise_for_status()
-            h = hashlib.sha256()
-            size = 0
-            for chunk in response.iter_content(1024**2):
-                size += len(chunk)
-                h.update(chunk)
-        return commit_verified(u, size, h.hexdigest())
+        try:
+            size, checksum = relay_checksum(u)
+        except requests.RequestException:
+            # Legacy relays and transient per-part errors can use the full stream.
+            with requests.get(read_url(u), stream=True, timeout=60) as response:
+                response.raise_for_status()
+                h = hashlib.sha256()
+                size = 0
+                for chunk in response.iter_content(1024**2):
+                    size += len(chunk)
+                    h.update(chunk)
+                checksum = h.hexdigest()
+        return commit_verified(u, size, checksum)
     # Stream storage directly to a digest. No upload/download goes through the web API.
     obj = r2().get_object(Bucket=bucket(), Key=u["key"], IfMatch=u["etag"])
     h = hashlib.sha256()
