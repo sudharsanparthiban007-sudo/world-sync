@@ -8,6 +8,17 @@
         "properties": {}
       }
     },
+    "/api/admin/player": {
+      "method": "POST",
+      "body": {
+        "type": "object",
+        "properties": {
+          "target": {"type": "string"},
+          "revision": {"type": "integer"},
+          "player": {"type": "string"}
+        }
+      }
+    },
     "/api/admin/view": {
       "method": "GET",
       "body": {

@@ -378,6 +378,9 @@ def smoke():
         cred = "WorldSyncTest/" + name
         runkey = "Software\\WorldSyncRun" + name
         unkey = "Software\\WorldSyncRemove" + name
+        from agent.players import leveldb
+        db = leveldb.LevelDB(str(home / "db"), True)
+        db.close()
         root = tk.Tk()
         root.withdraw()
         root.update()

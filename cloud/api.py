@@ -91,6 +91,18 @@ def session_view(s):
     return {k: s[k] for k in ("id", "generation", "base", "device", "mode")}
 
 
+def player_issue(w, did):
+    if "playerLinks" not in w:
+        return ""
+    pc = w["devices"][did]
+    if pc.get("playerProtocol") != 1:
+        return "Install WorldSync 2.3.0 on this PC to protect player inventories."
+    roster = w["history"][str(w["rev"])].get("roster", {})
+    if w["playerLinks"].get(pc["owner"]) not in roster:
+        return "An admin must link this host to their Bedrock guest record in Members."
+    return ""
+
+
 def access(w, c, t, path, p, identity, device, ip):
     m = w["members"]
     devices = w["devices"]
@@ -188,6 +200,7 @@ def access(w, c, t, path, p, identity, device, ip):
                     player=display(v["owner"], v),
                     mine=v["owner"] == identity,
                     online=available(w, k, t),
+                    playerIssue=player_issue(w, k),
                 )
                 for k, v in devices.items()
                 if valid(w, k)
@@ -216,6 +229,7 @@ def access(w, c, t, path, p, identity, device, ip):
         need(owned(w, identity, d))
         conflict(state == "Idle" and available(w, d, t), "World busy or PC offline")
         need(rev or admin, 403, "Admin must create the first world")
+        conflict(not player_issue(w, d), player_issue(w, d))
         audit(c, identity, "claim", d)
         return session_view(start(w, d, t))
     if path.startswith("sessions/"):
@@ -243,6 +257,7 @@ def access(w, c, t, path, p, identity, device, ip):
                     and target != s["device"]
                     and available(w, target, t)
                 )
+                conflict(not player_issue(w, target), player_issue(w, target))
                 s["offer"] = dict(target=target, until=t + 120)
                 w["state"] = "Transferring"
             else:
@@ -254,6 +269,8 @@ def access(w, c, t, path, p, identity, device, ip):
         if path == "admin/view":
             return dict(
                 members=m,
+                playerLinks=w.get("playerLinks"),
+                roster=hist.get(str(rev), {}).get("roster", {}),
                 devices={
                     k: {a: b for a, b in v.items() if a != "key"}
                     for k, v in devices.items()
@@ -277,6 +294,20 @@ def access(w, c, t, path, p, identity, device, ip):
                     "select actor,action,target,result,time::text from worldsync.audit_events order by seq desc limit 100"
                 ).fetchall(),
             )
+        if path == "admin/player":
+            conflict(state == "Idle" and p["revision"] == rev and "playerLinks" in w)
+            need(target in m and m[target]["status"] == "approved")
+            links = w["playerLinks"]
+            key = p["player"]
+            if key:
+                need(key in hist[str(rev)].get("roster", {}))
+                conflict(not any(v == key and k != target for k, v in links.items()),
+                         "That inventory is already linked.")
+                links[target] = key
+            else:
+                links.pop(target, None)
+            audit(c, identity, "player link", target)
+            return {}
         if path in ("admin/member", "admin/device"):
             obj = (m if path.endswith("member") else devices)[target]
             need(
@@ -413,6 +444,7 @@ def access(w, c, t, path, p, identity, device, ip):
 
         return check_current
     if path == "agent/poll":
+        devices[did]["playerProtocol"] = int(p.get("playerProtocol") == 1)
         if not s or s["device"] != did or state == "Recovery required":
             return dict(session=None, state=state, port=w["settings"]["port"])
         return dict(
@@ -489,7 +521,11 @@ def access(w, c, t, path, p, identity, device, ip):
     elif path == "agent/download":
         conflict(state == "Starting" and rev and s["mode"] == "play")
         r = hist[str(rev)]
+        if "playerLinks" in w:
+            conflict(p.get("playerProtocol") == 1 and not player_issue(w, did))
         return dict(
+            playerKey=w.get("playerLinks", {}).get(identity),
+            legacyPlayer=r.get("legacyPlayer", False),
             url=read_url(r), sha=r["sha"], bytes=r["bytes"], version=r["version"],
             blocks=r.get("blocks", []) if r.get("relay") else [],
         )
@@ -562,6 +598,15 @@ def upload(w, c, t, path, p, s):
             "Invalid manifest",
         )
         blocks = validate_blocks(p.get("blocks", []), p["bytes"])
+        roster = {}
+        if "playerLinks" in w:
+            roster = p.get("roster")
+            need(isinstance(roster, dict) and all(
+                re.fullmatch(r"player_server_[0-9a-f-]{36}", k)
+                and type(v) is str and len(v) <= 140 for k, v in roster.items()
+            ), 422, "Invalid player list")
+            conflict(s["mode"] == "restore" or w["playerLinks"].get(w["devices"][s["device"]]["owner"]) in roster,
+                     "Host inventory missing")
         key = "world/" + uid()
         mp = r2().create_multipart_upload(Bucket=bucket(), Key=key)["UploadId"]
         jobs[op] = u = dict(
@@ -577,6 +622,7 @@ def upload(w, c, t, path, p, s):
             activity=t,
             dest=key,
             blocks=blocks,
+            roster=roster,
             mirror=bool(os.getenv("RELAY_SIGNING_KEY") and b2_region()
                         and p["bytes"] <= RELAY_LIMIT),
         )

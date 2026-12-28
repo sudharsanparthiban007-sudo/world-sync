@@ -124,6 +124,7 @@ function play() {
     mine.find((x) => x.id === s.offer.target);
   const message =
     s.reason ||
+    (idle && mine.find(x => x.online && x.playerIssue)?.playerIssue) ||
     (idle && conf.storage === false && "Private storage is pending. You can pair your PC now and start hosting once storage is ready.") ||
     (!s.revision && idle
       ? "The admin can start a fresh world on a paired PC."
@@ -147,7 +148,7 @@ function play() {
  ${s.progress ? `<p>${esc(s.progress)}</p>` : ""}
  ${s.address === "xbox.friends" ? "<p>Xbox friends multiplayer · Save &amp; Quit in Minecraft, then wait for Idle.</p>" : s.address ? `<div class="row"><div><small>Join address</small><h2>${esc(s.address || "Unavailable")} · UDP ${s.port}</h2></div>${s.address ? btn("Copy address", "copy") : ""}</div>` : ""}</section>
  <section><div class="row"><h2>Your Windows PCs</h2>${btn("Pair a PC", "pair", "", mine.length ? "" : "green")}</div>
- <p><a href="https://github.com/sudharsanparthiban007-sudo/world-sync/releases/download/v2.2.3/WorldSyncSetup.exe">Download Windows launcher v2.2.3</a> · <a href="https://github.com/sudharsanparthiban007-sudo/world-sync/releases/download/v2.2.3/SHA256SUMS.txt">SHA-256</a></p>
+ <p><a href="https://github.com/sudharsanparthiban007-sudo/world-sync/releases/download/v2.3.0/WorldSyncSetup.exe">Download Windows launcher v2.3.0</a> · <a href="https://github.com/sudharsanparthiban007-sudo/world-sync/releases/download/v2.3.0/SHA256SUMS.txt">SHA-256</a></p>
  <p>Hosting requires Windows x64 and Minecraft for Windows. The installer is unsigned.</p>
  ${mine.map((x) => `<p>${esc(x.name)} · ${x.online ? "Available" : "Offline"}</p>`).join("") || "<p>Pair a trusted PC to host. Joining requires only Minecraft.</p>"}<p>Your display name · ${esc(s.profileName || "Not set")}</p>${btn("Edit display name", "profile")}</section>`;
 }
@@ -165,6 +166,7 @@ function workspace(tab) {
         k,
         v,
       ) => `<strong>${esc(v.name)}</strong> · ${esc(v.role || a.members[v.owner]?.name)} · ${v.status}<p>${esc(k)} ${people ? "" : date(v.seen)}</p>
+  ${people && a.playerLinks && v.status === "approved" ? `<p>Bedrock player · ${esc(a.roster[a.playerLinks[k]] || "Not linked")}</p>${btn("Link inventory", "linkPlayer", k)}` : ""}
   ${
     v.status !== "revoked" && k !== s.id
       ? ["approved", "suspended", "revoked"]
@@ -310,6 +312,18 @@ async function act(action, key) {
       `<p>Enter this dashboard address and code in WorldSync Setup within five minutes.</p>${pre(location.origin)}<h2>${esc(code)}</h2>`,
       "Done",
     );
+  } else if (action === "linkPlayer") {
+    const revision = s.revision;
+    const current = a.playerLinks[key];
+    const options = Object.entries(a.roster)
+      .filter(([id]) => id === current || !Object.values(a.playerLinks).includes(id))
+      .map(([id, label]) => `<option value="${esc(id)}" ${id === current ? "selected" : ""}>${esc(label)}</option>`).join("");
+    const data = await ask("Link " + a.members[key].name,
+      `<p>Choose the record from when this person joined as an Xbox guest. Check XP and coordinates with them first. If unsure, cancel. New players must join once as a guest and wait for the host to sync.</p>
+       <label>Bedrock guest record<select name="player" style="max-width:100%"><option value="">Unlinked</option>${options}</select></label>
+       <p>Hosting uses this record. The old shared inventory is archived separately on the first protected save.</p>`);
+    if (data && data.player !== (current || "") && confirm("Confirm this inventory link for " + a.members[key].name + "?"))
+      await admin("player", {target:key, revision, player:data.player});
   } else if (action === "profile") {
     let data = await ask("WorldSync profile", input("Display name shown to friends", "name", s.profileName || ""));
     if (data) await api("profile", data);
@@ -325,9 +339,9 @@ async function act(action, key) {
   } else if (action === "review") location.hash = "Backups";
   else if (action === "start" || action === "transfer") {
     let start = action === "start";
-    let available = s.devices.filter((x) => x.online && x.mine);
+    let available = s.devices.filter((x) => x.online && !x.playerIssue && x.mine);
     let choice = start && available.length === 1 ? available[0] : await choose(
-      s.devices.filter((x) => x.online && (start ? x.mine : x.id !== s.active)),
+      s.devices.filter((x) => x.online && !x.playerIssue && (start ? x.mine : x.id !== s.active)),
       start ? "Choose your host" : "Transfer to a friend",
     );
     if (choice)

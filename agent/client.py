@@ -1,5 +1,5 @@
 from .world import *
-from . import native, delta
+from . import native, delta, players
 import sqlite3, uuid, requests
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from tempfile import TemporaryDirectory
@@ -50,6 +50,8 @@ class Host:
         self.session = None
 
     def api(self, path, **args):
+        if path in ("poll", "download") and self.cfg.get("native"):
+            args["playerProtocol"] = 1
         return request(self.cfg["url"], self.token, "agent/" + path, **args)
 
     def scoped(self, path, **args):
@@ -159,9 +161,11 @@ class Host:
                         grants["source"], Path(scratch) / "source"
                     )
                     op = uuid.uuid4().hex
+                    restored_roster = players.catalog(candidate.parent / "check") if direct else {}
                     candidate.replace(self.data / (op + ".zip"))
                 record = dict(
                     base=s["base"],
+                    roster=restored_roster,
                     pending=dict(
                         op=op,
                         sha=grants["source"]["sha"],
@@ -239,6 +243,8 @@ class Host:
                     raise ValueError("Incomplete download")
                 unpack(archive, dest, r["sha"])
                 if direct:
+                    if r.get("playerKey"):
+                        players.stage(dest, r["playerKey"], r.get("legacyPlayer", False))
                     native.label(dest)
                     self.guard()
                     target = folder / ("WS" + s["id"][:10])
@@ -246,7 +252,7 @@ class Host:
                     if target.exists() or saved.exists():
                         raise FileExistsError("Session path occupied")
                     dest.rename(target)
-                    record = dict(native=True, world=str(target), saved=str(saved),
+                    record = dict(native=True, playerKey=r.get("playerKey"), world=str(target), saved=str(saved),
                                   base=s["base"], version=policy["version"])
                     self.j.put(s["id"], record)
                     return native.play(self, record)
@@ -342,7 +348,20 @@ class Host:
         self.status = "Packaging save"
         op = uuid.uuid4().hex
         path = self.data / (op + ".zip")
-        h = pack(root, path)
+        if record.get("playerKey"):
+            # Never rewrite the only saved copy. Recovery can repeat this step.
+            with TemporaryDirectory(dir=self.data) as temp:
+                copy = Path(temp) / "world"
+                shutil.copytree(root, copy, symlinks=True)
+                if (copy / "db").is_symlink() or (copy / "db").is_junction() or any(
+                    p.is_symlink() or p.is_junction() for p in (copy / "db").iterdir()
+                ):
+                    raise ValueError("Linked database")
+                players.move_player(copy, record["playerKey"], entering=False)
+                record["roster"] = players.catalog(copy)
+                h = pack(copy, path)
+        else:
+            h = pack(root, path)
         record["pending"] = dict(op=op, sha=h, bytes=path.stat().st_size, final=final)
         self.j.put(self.session["id"], record)
         self.transfer(record)
@@ -432,7 +451,10 @@ class Host:
                     raise ValueError("Package rejected")
                 self.guard()
                 if info["status"] == "sending":
-                    info = self.scoped("init", batch=True, blocks=blocks, **job)
+                    roster = record.get("roster", {})
+                    if len(json.dumps(roster)) + len(json.dumps(blocks)) > 62000:
+                        blocks = []
+                    info = self.scoped("init", batch=True, blocks=blocks, roster=roster, **job)
                     if info["status"] != "sending":
                         continue
                     info["local_blocks"] = blocks

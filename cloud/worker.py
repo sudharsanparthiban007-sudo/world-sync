@@ -23,6 +23,10 @@ def publish(w, c, t, u, restore=False):
         source=None if u.get("manual") else u.get("source"),
         actor=s.get("actor", s["device"]),
     )
+    if "playerLinks" in w:
+        source = w["history"].get(str(u.get("source")), {}) if restore else u
+        w["history"][str(rev)]["roster"] = source.get("roster") or u.get("roster", {})
+        w["history"][str(rev)]["legacyPlayer"] = source.get("legacyPlayer", restore)
     if u.get("relay"):
         w["history"][str(rev)]["relay"] = u["relay"]
         if u.get("blocks"):
@@ -177,6 +181,7 @@ def commit_verified(u, size, checksum):
         job.update(status="done", revision=w["rev"], activity=t, clean=True)
         job.pop("parts", None)
         job.pop("blocks", None)
+        job.pop("roster", None)
         return dict(status="done", revision=w["rev"])
 
 
