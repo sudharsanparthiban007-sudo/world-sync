@@ -51,7 +51,9 @@ class Host:
 
     def api(self, path, **args):
         if path in ("poll", "download") and self.cfg.get("native"):
-            args["playerProtocol"] = 1
+            args["playerProtocol"] = 2
+            folder = self.cfg.get("worlds")
+            args["profileHash"] = players.xbox_profile(Path(folder)) if folder else ""
         return request(self.cfg["url"], self.token, "agent/" + path, **args)
 
     def scoped(self, path, **args):
@@ -162,10 +164,11 @@ class Host:
                     )
                     op = uuid.uuid4().hex
                     restored_roster = players.catalog(candidate.parent / "check") if direct else {}
+                    restored_index = players.xbox_index(candidate.parent / "check") if direct else {}
                     candidate.replace(self.data / (op + ".zip"))
                 record = dict(
                     base=s["base"],
-                    roster=restored_roster,
+                    roster=restored_roster, xboxIndex=restored_index,
                     pending=dict(
                         op=op,
                         sha=grants["source"]["sha"],
@@ -244,6 +247,8 @@ class Host:
                 unpack(archive, dest, r["sha"])
                 if direct:
                     if r.get("playerKey"):
+                        if players.xbox_index(dest).get(players.xbox_profile(folder)) != r["playerKey"]:
+                            raise ValueError("Xbox profile changed or does not match this inventory")
                         players.stage(dest, r["playerKey"], r.get("legacyPlayer", False))
                     native.label(dest)
                     self.guard()
@@ -359,6 +364,7 @@ class Host:
                     raise ValueError("Linked database")
                 players.move_player(copy, record["playerKey"], entering=False)
                 record["roster"] = players.catalog(copy)
+                record["xboxIndex"] = players.xbox_index(copy)
                 h = pack(copy, path)
         else:
             h = pack(root, path)
@@ -452,9 +458,10 @@ class Host:
                 self.guard()
                 if info["status"] == "sending":
                     roster = record.get("roster", {})
-                    if len(json.dumps(roster)) + len(json.dumps(blocks)) > 62000:
+                    index = record.get("xboxIndex", {})
+                    if len(json.dumps([roster, index, blocks])) > 62000:
                         blocks = []
-                    info = self.scoped("init", batch=True, blocks=blocks, roster=roster, **job)
+                    info = self.scoped("init", batch=True, blocks=blocks, roster=roster, xboxIndex=index, **job)
                     if info["status"] != "sending":
                         continue
                     info["local_blocks"] = blocks

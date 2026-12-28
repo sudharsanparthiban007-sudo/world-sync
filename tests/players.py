@@ -41,3 +41,22 @@ with TemporaryDirectory() as temp:
     assert (root / "worldsync-legacy-player.nbt").read_bytes() == old
     assert state(root) == before
     print("PASS", len(users), "host rotations, all nonlocal records identical")
+
+with TemporaryDirectory() as temp:
+    root = Path(temp)
+    worlds = root / "minecraftWorlds"
+    options = root / "minecraftpe/options.txt"
+    options.parent.mkdir()
+    assert not xbox_profile(worlds)
+    options.write_bytes(b"last_xuid:1234567890\r\n")
+    msa = b"79923c43-3628-3f0d-9bf2-7213a5427cbd"
+    server = b"player_server_00000000-0000-0000-0000-000000000001"
+    raw = b"\x08\x05\x00MsaId\x24\x00" + msa + b"\x08\x08\x00ServerId\x32\x00" + server
+    with closing(leveldb.LevelDB(str(root / "db"), True)) as db:
+        db.put(b"player_" + msa, raw)
+        db.put(server, b"record")
+    assert xbox_index(root) == {xbox_profile(worlds):server.decode()}
+    with closing(leveldb.LevelDB(str(root / "db"))) as db:
+        db.put(b"player_" + b"1"*36, raw[:-1] + b"2")
+    assert not xbox_index(root)
+    print("PASS Xbox profile lookup and ambiguous record rejection")

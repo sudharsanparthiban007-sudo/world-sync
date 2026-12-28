@@ -26,6 +26,7 @@ def publish(w, c, t, u, restore=False):
     if "playerLinks" in w:
         source = w["history"].get(str(u.get("source")), {}) if restore else u
         w["history"][str(rev)]["roster"] = source.get("roster") or u.get("roster", {})
+        w["history"][str(rev)]["xboxIndex"] = source.get("xboxIndex") or u.get("xboxIndex", {})
         w["history"][str(rev)]["legacyPlayer"] = source.get("legacyPlayer", restore)
     if u.get("relay"):
         w["history"][str(rev)]["relay"] = u["relay"]
@@ -182,6 +183,7 @@ def commit_verified(u, size, checksum):
         job.pop("parts", None)
         job.pop("blocks", None)
         job.pop("roster", None)
+        job.pop("xboxIndex", None)
         return dict(status="done", revision=w["rev"])
 
 

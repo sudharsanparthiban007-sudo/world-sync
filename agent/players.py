@@ -61,3 +61,47 @@ def stage(root, player, legacy=False):
                     raise ValueError("Could not preserve shared player")
                 db.delete(LOCAL)
     move_player(root, player, entering=True)
+
+def fingerprint(msa):
+    import hashlib
+    return hashlib.sha256(b"WorldSync/Bedrock/v1/" + msa).hexdigest()
+
+
+def xbox_profile(worlds):
+    """Match Bedrock's cached profile. This is not proof of Xbox sign-in."""
+    import hashlib
+    import uuid
+    try:
+        options = (worlds.parent / "minecraftpe" / "options.txt").read_bytes()
+    except OSError:
+        return ""
+    ids = [line.partition(b":")[2].strip() for line in options.splitlines()
+           if line.startswith(b"last_xuid:")]
+    if len(ids) != 1 or not re.fullmatch(rb"[1-9][0-9]{0,19}", ids[0]):
+        return ""
+    # Bedrock's name-based UUID format, solely for compatibility.
+    raw = hashlib.md5(b"pocket-auth-1-xuid:" + ids[0], usedforsecurity=False).digest()
+    return fingerprint(str(uuid.UUID(bytes=raw, version=3)).encode())
+
+
+def xbox_index(root):
+    """Require matching primary MsaId and ServerId, never a self-signed alias alone."""
+    identities = {}
+    primary = set()
+    owners = {}
+    with closing(leveldb.LevelDB(str(root / "db"))) as db:
+        for key, raw in db.iterate(b"player_", b"player_server_"):
+            if not re.fullmatch(rb"player_[0-9a-f-]{36}", key):
+                continue
+            msa = re.findall(rb"\x08\x05\x00MsaId\x24\x00([0-9a-f-]{36})", raw)
+            server = re.findall(rb"\x08\x08\x00ServerId\x32\x00(player_server_[0-9a-f-]{36})", raw)
+            if len(msa) != 1 or len(server) != 1:
+                continue
+            if key == b"player_" + msa[0]:
+                primary.add(msa[0])
+            owners.setdefault(server[0], set()).add(msa[0])
+            identities.setdefault(msa[0], set()).add(server[0])
+        return {fingerprint(msa): next(iter(keys)).decode()
+                for msa, keys in identities.items()
+                if msa in primary and len(keys) == 1 and next(iter(keys)) in db
+                and len(owners[next(iter(keys))]) == 1}

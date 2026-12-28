@@ -95,7 +95,17 @@ def player_issue(w, did):
     if "playerLinks" not in w:
         return ""
     pc = w["devices"][did]
-    if pc.get("playerProtocol") != 1:
+    if w.get("autoXbox"):
+        if pc.get("playerProtocol") != 2:
+            return "Install WorldSync 2.3.1 on this PC for automatic Xbox linking."
+        if not pc.get("profileHash"):
+            return "Sign in to Minecraft for Windows and close the game once to refresh your Xbox profile."
+        match = w["history"][str(w["rev"])].get("xboxIndex", {}).get(pc["profileHash"])
+        if not match:
+            return "No matching Xbox guest record. Join as a guest first and wait for the host to save and sync."
+        if w["playerLinks"].get(pc["owner"]) != match:
+            return "Xbox inventory conflict. Check the selected Minecraft profile and account links."
+    elif pc.get("playerProtocol") not in (1, 2):
         return "Install WorldSync 2.3.0 on this PC to protect player inventories."
     roster = w["history"][str(w["rev"])].get("roster", {})
     if w["playerLinks"].get(pc["owner"]) not in roster:
@@ -272,11 +282,11 @@ def access(w, c, t, path, p, identity, device, ip):
                 playerLinks=w.get("playerLinks"),
                 roster=hist.get(str(rev), {}).get("roster", {}),
                 devices={
-                    k: {a: b for a, b in v.items() if a != "key"}
+                    k: {a: b for a, b in v.items() if a not in ("key", "profileHash")}
                     for k, v in devices.items()
                 },
                 settings=w["settings"],
-                history=hist,
+                history={k: {a:b for a,b in v.items() if a != "xboxIndex"} for k,v in hist.items()},
                 commands=w["commands"],
                 generation=w["generation"],
                 recovery=s,
@@ -444,7 +454,18 @@ def access(w, c, t, path, p, identity, device, ip):
 
         return check_current
     if path == "agent/poll":
-        devices[did]["playerProtocol"] = int(p.get("playerProtocol") == 1)
+        pc = devices[did]
+        pc["playerProtocol"] = p.get("playerProtocol") if p.get("playerProtocol") in (1, 2) else 0
+        if w.get("autoXbox"):
+            fingerprint = p.get("profileHash")
+            pc["profileHash"] = fingerprint if isinstance(fingerprint, str) and re.fullmatch("[a-f0-9]{64}", fingerprint) else ""
+            match = hist[str(rev)].get("xboxIndex", {}).get(pc["profileHash"])
+            links = w["playerLinks"]
+            if (pc["playerProtocol"] == 2 and match and identity not in links
+                    and match not in links.values() and match in hist[str(rev)].get("roster", {})
+                    and (not s or s["device"] != did)):
+                links[identity] = match
+                audit(c, identity, "Xbox profile linked", did)
         if not s or s["device"] != did or state == "Recovery required":
             return dict(session=None, state=state, port=w["settings"]["port"])
         return dict(
@@ -522,7 +543,9 @@ def access(w, c, t, path, p, identity, device, ip):
         conflict(state == "Starting" and rev and s["mode"] == "play")
         r = hist[str(rev)]
         if "playerLinks" in w:
-            conflict(p.get("playerProtocol") == 1 and not player_issue(w, did))
+            conflict(p.get("playerProtocol") in (1, 2) and not player_issue(w, did))
+            if w.get("autoXbox"):
+                conflict(p.get("playerProtocol") == 2 and p.get("profileHash") == devices[did].get("profileHash"))
         return dict(
             playerKey=w.get("playerLinks", {}).get(identity),
             legacyPlayer=r.get("legacyPlayer", False),
@@ -607,6 +630,13 @@ def upload(w, c, t, path, p, s):
             ), 422, "Invalid player list")
             conflict(s["mode"] == "restore" or w["playerLinks"].get(w["devices"][s["device"]]["owner"]) in roster,
                      "Host inventory missing")
+        index = p.get("xboxIndex", {}) if "playerLinks" in w else {}
+        need(isinstance(index, dict) and all(re.fullmatch("[a-f0-9]{64}", k)
+             and isinstance(v, str) and v in roster for k, v in index.items())
+             and len(set(index.values())) == len(index), 422, "Invalid Xbox index")
+        if w.get("autoXbox") and s["mode"] != "restore":
+            owner = w["devices"][s["device"]]["owner"]
+            conflict(w["playerLinks"].get(owner) in index.values(), "Missing host Xbox record")
         key = "world/" + uid()
         mp = r2().create_multipart_upload(Bucket=bucket(), Key=key)["UploadId"]
         jobs[op] = u = dict(
@@ -622,7 +652,7 @@ def upload(w, c, t, path, p, s):
             activity=t,
             dest=key,
             blocks=blocks,
-            roster=roster,
+            roster=roster, xboxIndex=index,
             mirror=bool(os.getenv("RELAY_SIGNING_KEY") and b2_region()
                         and p["bytes"] <= RELAY_LIMIT),
         )
