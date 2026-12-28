@@ -178,8 +178,8 @@ def setup():
     ttk.Label(panel, text="Minecraft profile · minecraftWorlds folder").pack(anchor="w")
     row = ttk.Frame(panel)
     row.pack(fill="x", pady=(3, 3))
-    bds = tk.StringVar(value=old.get("worlds") or "")
-    choices = ttk.Combobox(row, textvariable=bds, width=52)
+    profile_path = tk.StringVar(value=old.get("worlds") or "")
+    choices = ttk.Combobox(row, textvariable=profile_path, width=52)
     choices.pack(side="left", expand=True, fill="x")
     hint = ttk.Label(panel, wraplength=490)
     hint.pack(anchor="w", pady=(0, 8))
@@ -192,7 +192,7 @@ def setup():
                 path = path / "games/com.mojang"
             if path.name == "com.mojang":
                 path = path / "minecraftWorlds"
-            bds.set(str(path))
+            profile_path.set(str(path))
             hint.configure(text="Check the selected profile before pairing.")
 
     def refresh_profiles():
@@ -202,11 +202,11 @@ def setup():
             hint.configure(text="Windows could not read your Minecraft profiles. Try Browse.")
             return
         choices.configure(values=[str(p) for p in paths])
-        selected = Path(bds.get().strip())
+        selected = Path(profile_path.get().strip())
         if selected.name == "minecraftWorlds" and selected.parent.is_dir():
             hint.configure(text="Using your selected Minecraft profile.")
         elif len(paths) == 1:
-            bds.set(str(paths[0]))
+            profile_path.set(str(paths[0]))
             hint.configure(text="Minecraft profile detected.")
         elif paths:
             hint.configure(text="Several profiles found. Choose your own folder from the dropdown.")
@@ -237,10 +237,10 @@ def setup():
                 or parsed.fragment
             ):
                 raise ValueError("Enter the HTTPS origin without a path")
-            src = Path(os.path.expandvars(bds.get().strip().strip('"'))).resolve()
+            src = Path(os.path.expandvars(profile_path.get().strip().strip('"'))).resolve()
             dest = Path(data.get()).resolve()
             if (
-                not bds.get()
+                not profile_path.get()
                 or not data.get()
                 or src.name != "minecraftWorlds" or not src.parent.is_dir()
             ):
@@ -260,7 +260,6 @@ def setup():
                 "[A-Za-z0-9.:-]{1,200}", address.get().strip()
             ):
                 raise ValueError("Invalid host")
-            version(src / "bedrock_server.exe")
             dest.mkdir(parents=True, exist_ok=True)
             if shutil.disk_usage(dest).free < 2 * 1024**3:
                 raise ValueError("At least 2 GiB free required")
@@ -298,7 +297,7 @@ def setup():
                 str(e)
                 if type(e) == ValueError
                 else type(e).__name__
-                + " · Check server files, URL, pairing code and permissions.",
+                + " · Check Minecraft profile, URL, pairing code and permissions.",
             )
 
     ttk.Button(
