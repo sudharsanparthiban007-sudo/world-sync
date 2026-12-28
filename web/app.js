@@ -96,7 +96,7 @@ function choose(devices, title) {
     );
   return ask(
     title,
-    `<label>Available PC<select name="id">${devices.map((x) => `<option value="${esc(x.id)}">${esc(x.name)} · ${x.id.slice(0, 6)}</option>`).join("")}</select></label>`,
+    `<label>Available PC<select name="id">${devices.map((x) => `<option value="${esc(x.id)}">${esc(x.player && x.player !== x.name ? x.player + " · " + x.name : x.name)} · ${x.id.slice(0, 6)}</option>`).join("")}</select></label>`,
   );
 }
 function play() {
@@ -148,8 +148,8 @@ function play() {
  ${s.address === "xbox.friends" ? "<p>Xbox friends multiplayer · Save &amp; Quit in Minecraft, then wait for Idle.</p>" : s.address ? `<div class="row"><div><small>Join address</small><h2>${esc(s.address || "Unavailable")} · UDP ${s.port}</h2></div>${s.address ? btn("Copy address", "copy") : ""}</div>` : ""}</section>
  <section><div class="row"><h2>Your Windows PCs</h2>${btn("Pair a PC", "pair", "", mine.length ? "" : "green")}</div>
  <p><a href="https://github.com/sudharsanparthiban007-sudo/world-sync/releases/download/v2.2.3/WorldSyncSetup.exe">Download Windows launcher v2.2.3</a> · <a href="https://github.com/sudharsanparthiban007-sudo/world-sync/releases/download/v2.2.3/SHA256SUMS.txt">SHA-256</a></p>
- <p>Hosting requires Windows x64 and a separate Bedrock Dedicated Server installation. The installer is unsigned.</p>
- ${mine.map((x) => `<p>${esc(x.name)} · ${x.online ? "Available" : "Offline"}</p>`).join("") || "<p>Pair a trusted PC to host. Joining requires only Minecraft.</p>"}${btn("Edit gamertag", "profile")}</section>`;
+ <p>Hosting requires Windows x64 and Minecraft for Windows. The installer is unsigned.</p>
+ ${mine.map((x) => `<p>${esc(x.name)} · ${x.online ? "Available" : "Offline"}</p>`).join("") || "<p>Pair a trusted PC to host. Joining requires only Minecraft.</p>"}<p>Your display name · ${esc(s.profileName || "Not set")}</p>${btn("Edit display name", "profile")}</section>`;
 }
 function workspace(tab) {
   const cards = (obj, fn) =>
@@ -311,7 +311,7 @@ async function act(action, key) {
       "Done",
     );
   } else if (action === "profile") {
-    let data = await ask("Minecraft profile", input("Gamertag", "name"));
+    let data = await ask("WorldSync profile", input("Display name shown to friends", "name", s.profileName || ""));
     if (data) await api("profile", data);
   } else if (action === "join")
     await ask(

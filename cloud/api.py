@@ -151,6 +151,14 @@ def access(w, c, t, path, p, identity, device, ip):
         return target
 
     if path == "status":
+        def display(owner, pc=None):
+            name = m[owner]["name"]
+            if name not in ("Admin", "Member " + owner[:6]):
+                return name
+            if pc is None:
+                pc = next((v for k, v in devices.items() if owned(w, owner, k)), None)
+            return pc["name"] if pc else ""
+
         host = devices.get(s["device"]) if s else None
         return dict(
             generation=w["generation"],
@@ -162,7 +170,8 @@ def access(w, c, t, path, p, identity, device, ip):
             revision=rev,
             synced=hist.get(str(rev), {}).get("time"),
             reason=w.get("reason", ""),
-            host=m[host["owner"]]["name"] if host else None,
+            profileName=display(identity),
+            host=display(host["owner"], host) if host else None,
             mine=bool(host and host["owner"] == identity),
             address=s.get("address")
             if s and state in ["Online", "Transferring"]
@@ -176,6 +185,7 @@ def access(w, c, t, path, p, identity, device, ip):
                 dict(
                     id=k,
                     name=v["name"],
+                    player=display(v["owner"], v),
                     mine=v["owner"] == identity,
                     online=available(w, k, t),
                 )
@@ -184,6 +194,7 @@ def access(w, c, t, path, p, identity, device, ip):
             ],
         )
     if path == "profile":
+        p["name"] = p["name"].strip() if isinstance(p["name"], str) else ""
         need(tag(p["name"]), 422, "Invalid name")
         need(admin or p["name"].casefold() != "admin", 422, "Reserved name")
         me["name"] = p["name"]
