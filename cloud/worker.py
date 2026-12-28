@@ -24,6 +24,9 @@ def publish(w, c, t, u, restore=False):
     )
     if u.get("relay"):
         w["history"][str(rev)]["relay"] = u["relay"]
+        if u.get("blocks"):
+            w["history"][str(rev)]["blocks"] = u["blocks"]
+    w["history"].get(str(rev - 1), {}).pop("blocks", None)
     previous = w["history"].get(str(rev - 1), {}).pop("relay", None)
     if previous:
         w.setdefault("relay_gc", {})[previous["op"]] = previous
@@ -130,6 +133,7 @@ def commit_verified(u, size, checksum):
         publish(w, c, t, u, restore)
         job.update(status="done", revision=w["rev"], activity=t, clean=True)
         job.pop("parts", None)
+        job.pop("blocks", None)
         return dict(status="done", revision=w["rev"])
 
 

@@ -465,7 +465,8 @@ def access(w, c, t, path, p, identity, device, ip):
         conflict(state == "Starting" and rev and s["mode"] == "play")
         r = hist[str(rev)]
         return dict(
-            url=read_url(r), sha=r["sha"], bytes=r["bytes"], version=r["version"]
+            url=read_url(r), sha=r["sha"], bytes=r["bytes"], version=r["version"],
+            blocks=r.get("blocks", []) if r.get("relay") else [],
         )
     elif path == "agent/online":
         conflict(state == "Starting" and s["mode"] == "play")
@@ -491,6 +492,20 @@ def access(w, c, t, path, p, identity, device, ip):
 
 
 PART = 16 * 1024**2
+
+
+def validate_blocks(blocks, total):
+    need(type(blocks) is list and len(blocks) <= 580, 422, "Invalid block count")
+    end = 0
+    for entry in blocks:
+        need(type(entry) is list and len(entry) == 3, 422, "Invalid block")
+        start, length, digest = entry
+        need(type(start) is int and type(length) is int and start >= end
+             and 0 < length <= PART and start + length <= total
+             and type(digest) is str and re.fullmatch("[a-f0-9]{64}", digest),
+             422, "Invalid block bounds or hash")
+        end = start + length
+    return blocks
 
 
 def upload(w, c, t, path, p, s):
@@ -521,6 +536,7 @@ def upload(w, c, t, path, p, s):
             422,
             "Invalid manifest",
         )
+        blocks = validate_blocks(p.get("blocks", []), p["bytes"])
         key = "world/" + uid()
         mp = r2().create_multipart_upload(Bucket=bucket(), Key=key)["UploadId"]
         jobs[op] = u = dict(
@@ -535,6 +551,7 @@ def upload(w, c, t, path, p, s):
             final=final,
             activity=t,
             dest=key,
+            blocks=blocks,
             mirror=bool(os.getenv("RELAY_SIGNING_KEY") and b2_region()
                         and p["bytes"] <= RELAY_LIMIT),
         )
@@ -551,13 +568,17 @@ def upload(w, c, t, path, p, s):
     u["activity"] = t
     params = dict(Bucket=bucket(), Key=u["key"], UploadId=u["mp"])
     count = (u["bytes"] + PART - 1) // PART
+    base = w.get("history", {}).get(str(s["base"]), {})
+    incremental = (u.get("mirror") and u.get("blocks") and base.get("relay")
+                   and base.get("blocks") and p.get("blocks") == u["blocks"])
     def part_url(n):
         need(isinstance(n, int) and 1 <= n <= count, 422, "Invalid part")
         length = min(PART, u["bytes"] - (n - 1) * PART)
         url = sign(u["key"], UploadId=u["mp"], PartNumber=n, ContentLength=length)
         if u.get("mirror"):
             u.setdefault("issued", {})[str(n)] = t
-            url = relay_url("PUT", op, n=n, size=length, upload=url)
+            url = relay_url("PUT", op, n=n, size=length, upload=url,
+                            basis=base["relay"] if incremental else None)
         return url
 
     if path == "agent/part":
@@ -584,6 +605,8 @@ def upload(w, c, t, path, p, s):
         result = dict(status="sending", size=PART, parts=done)
         if p.get("batch") is True and count <= 32:
             result["urls"] = {str(n): part_url(n) for n in range(1, count+1) if n not in done}
+            if incremental:
+                result["basis"] = base["blocks"]
         return result
     need(
         len(parts) == count

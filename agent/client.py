@@ -1,5 +1,5 @@
 from .world import *
-from . import native
+from . import native, delta
 import sqlite3, uuid, requests
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from tempfile import TemporaryDirectory
@@ -224,14 +224,17 @@ class Host:
                         archive = cached
                         break
                 else:
-                    with (
-                        requests.get(r["url"], stream=True, timeout=30) as response,
-                        archive.open("xb") as f,
-                    ):
-                        response.raise_for_status()
-                        for chunk in response.iter_content(1024**2):
-                            self.guard()
-                            f.write(chunk)
+                    self.status = "Checking cached world files"
+                    if not delta.download(self.data, archive, r, self.guard):
+                        self.status = "Downloading full world"
+                        with (
+                            requests.get(r["url"], stream=True, timeout=30) as response,
+                            archive.open("xb") as f,
+                        ):
+                            response.raise_for_status()
+                            for chunk in response.iter_content(1024**2):
+                                self.guard()
+                                f.write(chunk)
                 if archive.stat().st_size != r["bytes"]:
                     raise ValueError("Incomplete download")
                 unpack(archive, dest, r["sha"])
@@ -368,6 +371,8 @@ class Host:
         count = (job["bytes"] + size - 1) // size
         completed = set(info["parts"])
         urls = info.get("urls", {})
+        basis = delta.lookup(info.get("basis", []))
+        blocks = info.get("local_blocks", [])
 
         def send(n):
             self.guard()
@@ -376,6 +381,15 @@ class Host:
                 source.seek((n - 1) * size)
                 data = source.read(size)
             self.guard()
+            if basis and blocks and str(n) in urls:
+                spans = delta.plan(blocks, basis, (n - 1) * size, len(data))
+                patch = delta.encode(data, spans)
+                if patch is not None:
+                    result = requests.put(url, data=patch, headers={"X-WorldSync-Delta": "1"},
+                                          timeout=100, allow_redirects=False)
+                    if result.status_code == 204:
+                        return
+                    self.guard()
             requests.put(url, data=data, timeout=100, allow_redirects=False).raise_for_status()
 
         # The main thread owns the journal. Cloud part listings govern resume.
@@ -385,7 +399,7 @@ class Host:
                 for task in as_completed(tasks):
                     task.result()
                     completed.add(tasks[task])
-                    self.status = f"Uploading {100 * len(completed) // count}%"
+                    self.status = ("Syncing changes " if basis else "Uploading ") + f"{100 * len(completed) // count}%"
                     record["part"] = len(completed)
                     self.j.put(self.session["id"], record)
             finally:
@@ -398,6 +412,7 @@ class Host:
         file = self.data / (op + ".zip")
         if sha(file) != job["sha"]:
             raise ValueError("Changed archive")
+        blocks = delta.index(file) if record.get("native") and job["bytes"] <= 450_000_000 else []
         checked = False
         while True:
             try:
@@ -417,9 +432,10 @@ class Host:
                     raise ValueError("Package rejected")
                 self.guard()
                 if info["status"] == "sending":
-                    info = self.scoped("init", batch=True, **job)
+                    info = self.scoped("init", batch=True, blocks=blocks, **job)
                     if info["status"] != "sending":
                         continue
+                    info["local_blocks"] = blocks
                     self.upload_parts(record, file, info)
                 self.status = "Verifying cloud copy"
                 grant = self.scoped("complete", op=op)

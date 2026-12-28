@@ -1,6 +1,40 @@
 const publicHex = "b25df878c1af89c30dba7bace595774e005707b373b62d202e7dab5de10daa61";
 const decode = s => Uint8Array.from(atob(s.replaceAll("-", "+").replaceAll("_", "/")), c=>c.charCodeAt(0));
 const reply = status => new Response(null,{status,headers:{"Cache-Control":"no-store"}});
+const PART=16*1024*1024;
+async function expand(env, basis, body, size) {
+  const view=new DataView(body);
+  const count=view.getUint32(0);
+  if(!count || count>128) throw Error("Invalid patch");
+  const out=new Uint8Array(size), reads=new Map();
+  let p=4, dest=0;
+  for(let i=0;i<count;i++){
+    let offset=view.getInt32(p), left=view.getUint32(p+4);
+    p+=8;
+    if(!left || dest+left>size || offset < -1) throw Error("Invalid span");
+    if(offset===-1){
+      out.set(new Uint8Array(body,p,left),dest);
+      p+=left;
+      dest+=left;
+      continue;
+    }
+    while(left){
+      const n=Math.floor(offset/PART), pos=offset%PART;
+      const len=Math.min(left,PART-pos);
+      if(!basis.parts[n]) throw Error("Invalid source");
+      if(!reads.has(n)) reads.set(n,[]);
+      reads.get(n).push([pos,len,dest]);
+      left-=len; dest+=len; offset+=len;
+    }
+  }
+  if(p!==body.byteLength || dest!==size || reads.size>3) throw Error("Invalid patch length");
+  for(const [n,spans] of reads){
+    const src=await env.SAVES.get(basis.op+"/"+(n+1)+"/"+basis.parts[n],"arrayBuffer");
+    if(!src) throw Error("Base unavailable");
+    for(const [offset,len,target] of spans) out.set(new Uint8Array(src,offset,len),target);
+  }
+  return out.buffer;
+}
 export default {
   async fetch(req, env, ctx) {
     let grant;
@@ -15,8 +49,10 @@ export default {
     const id = (i,tag)=>op+"/"+i+"/"+tag;
     try {
       if(req.method==="PUT"){
-        if(Number(req.headers.get("content-length"))!==size) return reply(400);
-        const bytes = await req.arrayBuffer();
+        const length=Number(req.headers.get("content-length"));
+        const patch=req.headers.get("X-WorldSync-Delta")==="1";
+        if(!length || length>size || (patch && !grant.basis)) return reply(400);
+        const bytes = patch ? await expand(env,grant.basis,await req.arrayBuffer(),size) : await req.arrayBuffer();
         if(bytes.byteLength!==size) return reply(400);
         let tag=grant.tag;
         if(upload){
@@ -38,6 +74,23 @@ export default {
         const names=new Set(keys.keys.map(k=>k.name));
         const missing=parts.flatMap((tag,i)=>tag&&!names.has(id(i+1,tag))?[i+1]:[]);
         return missing.length ? new Response(null,{status:404,headers:{"X-Missing":missing.join(",")}}):reply(200);
+      }
+      const query=new URL(req.url).searchParams;
+      if(query.has("ranges")){
+        const n=Number(query.get("part"));
+        const spans=query.get("ranges").split(",").map(Number);
+        if(!Number.isInteger(n)||n<0||n>=parts.length||spans.length>256||spans.length%2) return reply(400);
+        let end=0;
+        for(let i=0;i<spans.length;i+=2){
+          const start=spans[i],len=spans[i+1];
+          if(!Number.isInteger(start)||!Number.isInteger(len)||start<end||len<=0||start+len>Math.min(PART,size-n*PART)) return reply(400);
+          end=start+len;
+        }
+        const src=await env.SAVES.get(id(n+1,parts[n]),"arrayBuffer");
+        if(!src) return reply(503);
+        const slices=[];
+        for(let i=0;i<spans.length;i+=2) slices.push(new Uint8Array(src,spans[i],spans[i+1]));
+        return new Response(new Blob(slices),{headers:{"Cache-Control":"private, no-store"}});
       }
       const stream=new FixedLengthStream(size);
       const pump=async()=>{

@@ -22,6 +22,8 @@ jobs:
           if ($LASTEXITCODE) { throw 'Dependency installation failed' }
           python -m tests.archives
           if ($LASTEXITCODE) { throw 'Archive safety checks failed' }
+          python -m tests.delta
+          if ($LASTEXITCODE) { throw 'Incremental sync checks failed' }
           ./build.ps1
           $test = Start-Process ./dist/WorldSyncSetup.exe -ArgumentList '--self-test' -WindowStyle Hidden -PassThru -Wait
           if ($test.ExitCode) { throw 'Installer self-test failed' }
