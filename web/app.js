@@ -149,7 +149,7 @@ function play() {
  ${s.progress ? `<p>${esc(s.progress)}</p>` : ""}
  ${s.address === "xbox.friends" ? "<p>Xbox friends multiplayer · Save &amp; Quit in Minecraft, then wait for Idle.</p>" : s.address ? `<div class="row"><div><small>Join address</small><h2>${esc(s.address || "Unavailable")} · UDP ${s.port}</h2></div>${s.address ? btn("Copy address", "copy") : ""}</div>` : ""}</section>
  <section><div class="row"><h2>Your Windows PCs</h2>${btn("Pair a PC", "pair", "", mine.length ? "" : "green")}</div>
- <p><a href="https://github.com/sudharsanparthiban007-sudo/world-sync/releases/download/v2.3.5/WorldSyncSetup-v2.3.5.exe">Download Windows launcher v2.3.5</a> · <a href="https://github.com/sudharsanparthiban007-sudo/world-sync/releases/download/v2.3.5/SHA256SUMS.txt">SHA-256</a></p>
+ <p><a href="https://github.com/sudharsanparthiban007-sudo/world-sync/releases/download/v2.3.6/WorldSyncSetup-v2.3.6.exe">Download Windows launcher v2.3.6</a> · <a href="https://github.com/sudharsanparthiban007-sudo/world-sync/releases/download/v2.3.6/SHA256SUMS.txt">SHA-256</a></p>
  <p>WorldSync matches the last Xbox account saved by Minecraft for Windows. Use the same account when playing. The installer is unsigned.</p>
  ${mine.map((x) => `<p>${esc(x.name)} · ${x.online ? esc(x.playerIssue || "Available") : "Offline"}</p>`).join("") || "<p>Pair a trusted PC to host. Joining requires only Minecraft.</p>"}<p>Your display name · ${esc(s.profileName || "Not set")}</p>${btn("Edit display name", "profile")}</section>`;
 }

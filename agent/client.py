@@ -152,6 +152,7 @@ class Host:
             if record:
                 raise RuntimeError("Interrupted play. Admin review required")
             policy = dict(info["settings"], host_address=self.cfg.get("address"))
+            direct = self.cfg.get("native", False)
             if s["mode"] == "restore":
                 self.status = "Checking master and selected backup"
                 grants = self.scoped("restore")
@@ -168,7 +169,7 @@ class Host:
                     candidate.replace(self.data / (op + ".zip"))
                 record = dict(
                     base=s["base"],
-                    roster=restored_roster, xboxIndex=restored_index,
+                    native=direct, roster=restored_roster, xboxIndex=restored_index,
                     pending=dict(
                         op=op,
                         sha=grants["source"]["sha"],
@@ -179,7 +180,6 @@ class Host:
                 self.j.put(s["id"], record)
                 self.transfer(record)
                 return
-            direct = self.cfg.get("native", False)
             if direct and s["mode"] == "recover":
                 old = self.j.get(info["previous"])
                 if not old or not old.get("native") or old["base"] != s["base"]:
