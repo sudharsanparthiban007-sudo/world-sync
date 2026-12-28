@@ -9,9 +9,23 @@ from .world import check
 TITLE = "WorldSync - Friends SMP"
 
 
-def worlds():
+def profiles():
     users = Path(os.environ["APPDATA"]) / "Minecraft Bedrock/Users"
-    paths = [u / "games/com.mojang/minecraftWorlds" for u in users.iterdir() if u.name.isdecimal()]
+    paths = []
+    if users.is_dir():
+        for user in users.iterdir():
+            if user.name.lower() == "shared" or not user.is_dir():
+                continue
+            folder = user / "games/com.mojang"
+            if folder.is_dir() and (user.name.isdecimal() or (folder / "minecraftWorlds").is_dir()):
+                paths.append(folder / "minecraftWorlds")
+        return sorted(paths)
+    legacy = Path(os.environ["LOCALAPPDATA"]) / "Packages/Microsoft.MinecraftUWP_8wekyb3d8bbwe/LocalState/games/com.mojang/minecraftWorlds"
+    return [legacy] if legacy.is_dir() else []
+
+
+def worlds():
+    paths = profiles()
     if len(paths) != 1:
         raise ValueError("Open Bedrock once and select your Minecraft profile in setup")
     return paths[0]

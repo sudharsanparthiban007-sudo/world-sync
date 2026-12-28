@@ -173,13 +173,50 @@ def setup():
             ttk.Button(row, text="Browse", command=choose).pack(side="right")
         return v
 
-    url = field("Dashboard HTTPS address", old.get("url", ""))
+    url = field("Dashboard HTTPS address", old.get("url") or "https://friends-smp-lovat.vercel.app")
     code = field("Single-use pairing code (leave blank to keep existing pairing)", "")
-    try:
-        location = str(native.worlds())
-    except (ValueError, OSError):
-        location = ""
-    bds = field("Minecraft profile · minecraftWorlds folder", old.get("worlds", location), True)
+    ttk.Label(panel, text="Minecraft profile · minecraftWorlds folder").pack(anchor="w")
+    row = ttk.Frame(panel)
+    row.pack(fill="x", pady=(3, 3))
+    bds = tk.StringVar(value=old.get("worlds") or "")
+    choices = ttk.Combobox(row, textvariable=bds, width=52)
+    choices.pack(side="left", expand=True, fill="x")
+    hint = ttk.Label(panel, wraplength=490)
+    hint.pack(anchor="w", pady=(0, 8))
+
+    def browse_profile():
+        selected = filedialog.askdirectory(title="Select your Minecraft profile or minecraftWorlds folder")
+        if selected:
+            path = Path(selected)
+            if (path / "games/com.mojang").is_dir():
+                path = path / "games/com.mojang"
+            if path.name == "com.mojang":
+                path = path / "minecraftWorlds"
+            bds.set(str(path))
+            hint.configure(text="Check the selected profile before pairing.")
+
+    def refresh_profiles():
+        try:
+            paths = native.profiles()
+        except OSError:
+            hint.configure(text="Windows could not read your Minecraft profiles. Try Browse.")
+            return
+        choices.configure(values=[str(p) for p in paths])
+        selected = Path(bds.get().strip())
+        if selected.name == "minecraftWorlds" and selected.parent.is_dir():
+            hint.configure(text="Using your selected Minecraft profile.")
+        elif len(paths) == 1:
+            bds.set(str(paths[0]))
+            hint.configure(text="Minecraft profile detected.")
+        elif paths:
+            hint.configure(text="Several profiles found. Choose your own folder from the dropdown.")
+        else:
+            hint.configure(text="No profile found. Sign in to Minecraft for Windows, save a local world, then click Refresh.")
+
+    ttk.Button(row, text="Refresh", command=refresh_profiles).pack(side="left")
+    ttk.Button(row, text="Browse", command=browse_profile).pack(side="left")
+    choices.bind("<<ComboboxSelected>>", lambda event: refresh_profiles())
+    refresh_profiles()
     data = field(
         "New host data directory", old.get("data", str(home / "sessions")), True
     )
@@ -200,7 +237,7 @@ def setup():
                 or parsed.fragment
             ):
                 raise ValueError("Enter the HTTPS origin without a path")
-            src = Path(bds.get()).resolve()
+            src = Path(os.path.expandvars(bds.get().strip().strip('"'))).resolve()
             dest = Path(data.get()).resolve()
             if (
                 not bds.get()
