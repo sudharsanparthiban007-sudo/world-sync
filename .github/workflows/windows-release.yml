@@ -28,6 +28,8 @@ jobs:
           if ($LASTEXITCODE) { throw 'Native launch and save checks failed' }
           python -m tests.players
           if ($LASTEXITCODE) { throw 'Player isolation checks failed' }
+          python -m tests.pet_handoffs
+          if ($LASTEXITCODE) { throw 'Pet ownership checks failed' }
           python -m tests.profiles
           if ($LASTEXITCODE) { throw 'Profile discovery checks failed' }
           ./build.ps1
