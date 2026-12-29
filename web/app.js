@@ -104,7 +104,7 @@ function play() {
   const idle = s.state === "Idle",
     online = ["Online", "Transferring"].includes(s.state);
   let actions = "";
-  if (idle && mine.length && conf.storage !== false && (s.revision || s.admin))
+  if (idle && mine.some(x => x.online && !x.playerIssue) && conf.storage !== false && (s.revision || s.admin))
     actions += btn(
       s.revision ? "Start Playing" : "Create new world",
       "start",
@@ -125,7 +125,8 @@ function play() {
   const message =
     s.reason ||
     (s.state === "Starting" && s.mine && "Keep Minecraft closed while WorldSync prepares your world. It will open automatically.") ||
-    (idle && mine.find(x => x.online && x.playerIssue)?.playerIssue) ||
+    (idle && mine.length > 0 && !mine.some(x => x.online && !x.playerIssue) &&
+      (mine.find(x => x.online && x.playerIssue)?.playerIssue || "Start the WorldSync launcher on your paired PC.")) ||
     (idle && conf.storage === false && "Private storage is pending. You can pair your PC now and start hosting once storage is ready.") ||
     (!s.revision && idle
       ? "The admin can start a fresh world on a paired PC."
@@ -193,6 +194,7 @@ function workspace(tab) {
     if ((s.state === "Online" && s.address !== "xbox.friends") || (s.state === "Idle" && s.revision))
       html += btn("Create snapshot", "snapshot");
     html += `<p>Current master, ten newest historical snapshots and pinned backups. Restore publishes a new revision.</p>`;
+    if (s.state !== "Idle") html += "<p>Wait for Idle before restoring or removing a backup.</p>";
     html += Object.entries(a.history)
       .reverse()
       .filter(([, r]) => r.status !== "deleted")
@@ -202,7 +204,7 @@ function workspace(tab) {
           r,
         ]) => `<article><strong>#${n} ${+n === s.revision ? "· Master" : ""}${r.pin ? " · Pinned · " + esc(r.pin) : ""}</strong> · ${date(r.time)} · ${(r.bytes / 1048576).toFixed(2)} MiB · ${r.status}
   ${r.source ? `<p>Restored from #${r.source} by ${esc(r.actor)}</p>` : ""}
-  <details><summary>Integrity and manifest</summary>${pre(r)}</details><footer>${btn("Download", "download", n)}${+n !== s.revision ? btn("Restore", "restore", n) + (r.pin ? "" : btn("Remove", "delete", n, "danger")) : ""}</footer></article>`,
+  <details><summary>Integrity and manifest</summary>${pre(r)}</details><footer>${r.status === "verified" ? btn("Download", "download", n) : ""}${s.state === "Idle" && r.status === "verified" && +n !== s.revision ? btn("Restore", "restore", n) + (r.pin ? "" : btn("Remove", "delete", n, "danger")) : ""}</footer></article>`,
       )
       .join("");
   }
