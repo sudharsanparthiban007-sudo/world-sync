@@ -425,6 +425,7 @@ def access(w, c, t, path, p, identity, device, ip):
                 )
             )
             if path == "admin/delete":
+                conflict(not r.get("pin"), "Pinned backup cannot be removed.")
                 r["status"] = "deleting"
             else:
                 start(w, admin_worker(), t, "restore").update(

@@ -161,10 +161,12 @@ def confirm(data, rev):
 
 
 def retained(w):
-    return sorted(
+    recent = sorted(
         (int(k) for k, r in w["history"].items() if r["status"] == "verified"),
         reverse=True,
     )[:11]
+    return set(recent) | {int(k) for k, r in w["history"].items()
+                          if r.get("pin") and r["status"] == "verified"}
 
 # Only short-lived, operation-specific grants leave the application server.
 RELAY = "https://worldsync-relay.worldsync-vzndrgho.workers.dev"

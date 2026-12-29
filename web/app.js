@@ -192,7 +192,7 @@ function workspace(tab) {
       html += `<article><h3>Recovery required</h3><p>Committed revision ${s.revision}. Check the previous PC first. Discarding pending changes can lose all progress since the last sync.</p>${pre(a.recovery)}${pre(a.uploads)}${btn("Retry local save", "retry")} ${btn("Fence and use committed world", "fence", "", "danger")}</article>`;
     if ((s.state === "Online" && s.address !== "xbox.friends") || (s.state === "Idle" && s.revision))
       html += btn("Create snapshot", "snapshot");
-    html += `<p>Current master and ten newest historical snapshots. Restore publishes a new revision.</p>`;
+    html += `<p>Current master, ten newest historical snapshots and pinned backups. Restore publishes a new revision.</p>`;
     html += Object.entries(a.history)
       .reverse()
       .filter(([, r]) => r.status !== "deleted")
@@ -200,9 +200,9 @@ function workspace(tab) {
         ([
           n,
           r,
-        ]) => `<article><strong>#${n} ${+n === s.revision ? "· Master" : ""}</strong> · ${date(r.time)} · ${(r.bytes / 1048576).toFixed(2)} MiB · ${r.status}
+        ]) => `<article><strong>#${n} ${+n === s.revision ? "· Master" : ""}${r.pin ? " · Pinned · " + esc(r.pin) : ""}</strong> · ${date(r.time)} · ${(r.bytes / 1048576).toFixed(2)} MiB · ${r.status}
   ${r.source ? `<p>Restored from #${r.source} by ${esc(r.actor)}</p>` : ""}
-  <details><summary>Integrity and manifest</summary>${pre(r)}</details><footer>${btn("Download", "download", n)}${+n !== s.revision ? btn("Restore", "restore", n) + btn("Remove", "delete", n, "danger") : ""}</footer></article>`,
+  <details><summary>Integrity and manifest</summary>${pre(r)}</details><footer>${btn("Download", "download", n)}${+n !== s.revision ? btn("Restore", "restore", n) + (r.pin ? "" : btn("Remove", "delete", n, "danger")) : ""}</footer></article>`,
       )
       .join("");
   }
