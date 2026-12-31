@@ -1,5 +1,5 @@
 from .world import *
-from . import native, delta, players
+from . import native, delta, players, packs
 import sqlite3, uuid, requests
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from tempfile import TemporaryDirectory
@@ -30,7 +30,7 @@ def request(url, token, path, **params):
         headers={"Authorization": "Bearer " + token},
         timeout=(
             4,
-            305 if path == "agent/verify" else 35 if path == "agent/complete" else 8,
+            305 if path == "agent/verify" else 35 if path in ("agent/complete","agent/pack") else 8,
         ),
         allow_redirects=False,
     )
@@ -51,6 +51,7 @@ class Host:
 
     def api(self, path, **args):
         if path in ("poll", "download") and self.cfg.get("native"):
+            args["packSupport"] = True
             args["playerProtocol"] = 2
             folder = self.cfg.get("worlds")
             args["profileHash"] = players.xbox_profile(Path(folder)) if folder else ""
@@ -153,6 +154,8 @@ class Host:
                 raise RuntimeError("Interrupted play. Admin review required")
             policy = dict(info["settings"], host_address=self.cfg.get("address"))
             direct = self.cfg.get("native", False)
+            if s["mode"] == "packs":
+                return packs.apply(self, s)
             if s["mode"] == "restore":
                 self.status = "Checking master and selected backup"
                 grants = self.scoped("restore")
@@ -332,7 +335,7 @@ class Host:
             self.status = "Local files preserved · " + type(e).__name__
             self.emergency()
             try:
-                self.scoped("fail")
+                self.scoped("fail", reason=str(e)[:130] if isinstance(e, packs.PackError) else "")
             except Exception:
                 pass
             raise
@@ -375,6 +378,8 @@ class Host:
                 h = pack(copy, path)
         else:
             h = pack(root, path)
+        if "packList" in record and path.stat().st_size > 450_000_000:
+            raise packs.PackError("World exceeds the fast-sync limit. Try a smaller resource pack.")
         record["pending"] = dict(op=op, sha=h, bytes=path.stat().st_size, final=final)
         self.j.put(self.session["id"], record)
         self.transfer(record)
@@ -466,9 +471,9 @@ class Host:
                 if info["status"] == "sending":
                     roster = record.get("roster", {})
                     index = record.get("xboxIndex", {})
-                    if len(json.dumps([roster, index, blocks])) > 62000:
+                    if len(json.dumps([roster, index, blocks, record.get("packList")])) > 62000:
                         blocks = []
-                    info = self.scoped("init", batch=True, blocks=blocks, roster=roster, xboxIndex=index, **job)
+                    info = self.scoped("init", batch=True, blocks=blocks, roster=roster, xboxIndex=index, packList=record.get("packList"), **job)
                     if info["status"] != "sending":
                         continue
                     info["local_blocks"] = blocks

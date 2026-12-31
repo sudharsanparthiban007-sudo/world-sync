@@ -150,7 +150,7 @@ function play() {
  ${s.progress ? `<p>${esc(s.progress)}</p>` : ""}
  ${s.address === "xbox.friends" ? "<p>Xbox friends multiplayer · Save &amp; Quit in Minecraft, then wait for Idle.</p>" : s.address ? `<div class="row"><div><small>Join address</small><h2>${esc(s.address || "Unavailable")} · UDP ${s.port}</h2></div>${s.address ? btn("Copy address", "copy") : ""}</div>` : ""}</section>
  <section><div class="row"><h2>Your Windows PCs</h2>${btn("Pair a PC", "pair", "", mine.length ? "" : "green")}</div>
- <p><a href="https://github.com/sudharsanparthiban007-sudo/world-sync/releases/download/v2.3.6/WorldSyncSetup-v2.3.6.exe">Download Windows launcher v2.3.6</a> · <a href="https://github.com/sudharsanparthiban007-sudo/world-sync/releases/download/v2.3.6/SHA256SUMS.txt">SHA-256</a></p>
+ <p><a href="https://github.com/sudharsanparthiban007-sudo/world-sync/releases/download/v2.4.0/WorldSyncSetup-v2.4.0.exe">Download Windows launcher v2.4.0</a> · <a href="https://github.com/sudharsanparthiban007-sudo/world-sync/releases/download/v2.4.0/SHA256SUMS.txt">SHA-256</a></p>
  <p>WorldSync matches the last Xbox account saved by Minecraft for Windows. Use the same account when playing. The installer is unsigned.</p>
  ${mine.map((x) => `<p>${esc(x.name)} · ${x.online ? esc(x.playerIssue || "Available") : "Offline"}</p>`).join("") || "<p>Pair a trusted PC to host. Joining requires only Minecraft.</p>"}<p>Your display name · ${esc(s.profileName || "Not set")}</p>${btn("Edit display name", "profile")}</section>`;
 }
@@ -187,6 +187,21 @@ function workspace(tab) {
       : ""
   }`,
     );
+  }
+  if (tab === "Packs") {
+    const ready = s.state === "Idle" && s.revision && a.packReady;
+    const status = s.state !== "Idle" ? (s.progress || "Wait for the world to be idle.")
+      : !s.revision ? "Save your world first."
+      : !a.packReady ? "Open your paired admin launcher (v2.4.0 or later). The installer is on Play."
+      : "Ready for changes";
+    html = `<h2>Resource packs</h2><article>
+      <div class="row"><strong>${esc(status)}</strong>${ready ? btn("Upload pack", "addpack", "", "green") : ""}</div>
+      <p>Upload one standalone Bedrock .mcpack or .zip up to 32 MiB. To update a pack, upload a higher version.</p>
+      <p>Each change creates a new world backup. Every host gets the packs with the world. Guests may need to accept a download to join.</p>
+      ${s.reason ? esc(s.reason) : ""}</article><h3>Shared packs · Revision #${s.revision}</h3>`;
+    html += (a.packs || []).map(pack => `<article class="row"><strong>${esc(pack.name)}</strong>
+      <span>v${esc(pack.version.join("."))}</span>${ready ? btn("Remove", "delpack", pack.id) : ""}</article>`).join("")
+      || "<p>No packs added through WorldSync yet.</p>";
   }
   if (tab === "Backups") {
     if (s.state === "Recovery required")
@@ -263,6 +278,7 @@ async function refresh() {
           "Members",
           "Devices",
           "Backups",
+          "Packs",
           "Settings",
           ...(s.address === "xbox.friends" ? [] : ["Console"]),
           "Activity",
@@ -290,6 +306,34 @@ async function act(action, key) {
   const generation = s?.generation;
   const admin = (path, body = {}) =>
     api("admin/" + path, { generation, ...body });
+  if (action === "addpack" || action === "delpack") {
+    const job = { revision: s.revision, batch: crypto.randomUUID().replaceAll("-", "") };
+    let parts = 0, digest = "", remove = "";
+    if (action === "delpack") {
+      if (!confirm("Remove this resource pack for every host?")) return;
+      remove = key;
+    } else {
+      const form = await ask("Upload resource pack",
+        '<label>Bedrock resource pack<input required type="file" name="pack" accept=".mcpack,.zip"></label>', "Upload");
+      if (!form) return;
+      if (!form.pack.size || form.pack.size > 32 * 1048576) throw Error("Choose a nonempty pack up to 32 MiB.");
+      const bytes = new Uint8Array(await form.pack.arrayBuffer());
+      digest = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)),
+        x => x.toString(16).padStart(2, "0")).join("");
+      const size = 2097152;
+      for (let i = 0; i < bytes.length; i += size) {
+        note(`Uploading part ${parts + 1} of ${Math.ceil(bytes.length / size)}…`);
+        const chunk = bytes.subarray(i, i + size);
+        let data = "";
+        for (let j = 0; j < chunk.length; j += 16384)
+          data += String.fromCharCode(...chunk.subarray(j, j + 16384));
+        await admin("pack-part", { ...job, part: parts++, data: btoa(data) });
+      }
+    }
+    await admin("pack-apply", { ...job, parts, digest, remove });
+    note("Change submitted. Keep your launcher open until the revision updates.");
+    return;
+  }
   if (action === "signin" || action === "signup") {
     const data = { email: $("email").value, password: $("password").value };
     const result = await login(

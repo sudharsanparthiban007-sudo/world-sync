@@ -89,7 +89,14 @@ def recover(w, reason):
     w["session"].pop("offer", None)
 
 
+def clear_pack_parts(w,c):
+    if w.pop("packBatch",None):
+        c.execute("delete from worldsync.pack_parts")
+
+
 def expire(w, c, t):
+    if w.get("packBatch",{}).get("until", t+1) <= t and not w["session"]:
+        clear_pack_parts(w,c)
     s = w["session"]
     if not s:
         return
@@ -98,6 +105,10 @@ def expire(w, c, t):
         w["state"] = "Online"
         audit(c, "clock", "transfer expired")
     if w["state"] != "Recovery required" and s["until"] <= t:
+        if s["mode"] == "packs":
+            clear_pack_parts(w,c)
+            w.update(state="Idle",session=None,reason="Pack change timed out. Current world unchanged.")
+            return
         recover(w, "Lease expired. Unsynced progress may remain on the previous PC.")
         audit(c, "clock", "expired", s["id"])
 

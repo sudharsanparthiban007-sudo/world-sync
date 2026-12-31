@@ -19,6 +19,76 @@
         }
       }
     },
+      "/api/admin/pack-part": {
+        "method": "POST",
+        "body": {
+          "type": "object",
+          "properties": {
+            "batch": {
+              "type": "string"
+            },
+            "part": {
+              "type": "integer"
+            },
+            "data": {
+              "type": "string"
+            },
+            "revision": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "batch",
+            "part",
+            "data",
+            "revision"
+          ]
+        }
+      },
+      "/api/admin/pack-apply": {
+        "method": "POST",
+        "body": {
+          "type": "object",
+          "properties": {
+            "batch": {
+              "type": "string"
+            },
+            "remove": {
+              "type": "string"
+            },
+            "revision": {
+              "type": "integer"
+            },
+            "digest": {
+              "type": "string"
+            },
+            "parts": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "batch",
+            "remove",
+            "revision",
+            "digest",
+            "parts"
+          ]
+        }
+      },
+      "/api/agent/pack": {
+        "method": "POST",
+        "body": {
+          "type": "object",
+          "properties": {
+            "session": {
+              "type": "object"
+            }
+          },
+          "required": [
+            "session"
+          ]
+        }
+      },
     "/api/admin/view": {
       "method": "GET",
       "body": {

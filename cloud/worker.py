@@ -23,11 +23,17 @@ def publish(w, c, t, u, restore=False):
         source=None if u.get("manual") else u.get("source"),
         actor=s.get("actor", s["device"]),
     )
+    prior = w["history"].get(str(u["source"] if restore else rev-1), {})
+    w["history"][str(rev)]["packs"] = s.get("packList", prior.get("packs", []))
+    if s["mode"] == "packs":
+        clear_pack_parts(w,c)
     if "playerLinks" in w:
         source = w["history"].get(str(u.get("source")), {}) if restore else u
         w["history"][str(rev)]["roster"] = source.get("roster") or u.get("roster", {})
         w["history"][str(rev)]["xboxIndex"] = source.get("xboxIndex") or u.get("xboxIndex", {})
         w["history"][str(rev)]["legacyPlayer"] = source.get("legacyPlayer", restore)
+        if s["mode"] == "packs":
+            w["history"][str(rev)]["legacyPlayer"] = prior.get("legacyPlayer", False)
     if u.get("relay"):
         w["history"][str(rev)]["relay"] = u["relay"]
         if u.get("blocks"):
@@ -171,7 +177,11 @@ def commit_verified(u, size, checksum):
             job.update(status="failed")
             audit(c, u["device"], "package rejected", u["op"], "sha256 mismatch")
             if u["final"]:
-                recover(w, "Integrity check failed. Master unchanged.")
+                if w["session"]["mode"] == "packs":
+                    clear_pack_parts(w,c)
+                    w.update(state="Idle",session=None,reason="Pack verification failed. Current world unchanged.")
+                else:
+                    recover(w, "Integrity check failed. Master unchanged.")
             return dict(status="failed")
         restore = u["mode"] == "restore"
         if restore:

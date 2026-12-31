@@ -28,6 +28,7 @@ const assert = require("node:assert/strict");
             mine: true,
           },
           "/api/admin/view": {
+            packReady: true, packs: [],
             members: { a: { name: "Admin", role: "admin" } },
             devices: {},
             history: {
@@ -42,6 +43,8 @@ const assert = require("node:assert/strict");
           "/api/sessions/claim": {},
         };
         if (u.pathname === "/api/sessions/claim") state = "Online";
+        if (u.pathname.startsWith("/api/admin/pack-"))
+          return route.fulfill({json:{}});
         if (data[u.pathname])
           return route.fulfill({
             json: data[u.pathname],
@@ -67,6 +70,15 @@ const assert = require("node:assert/strict");
       assert.equal(await page.locator('[data-act="delete"]').count(),1);
       assert.equal(await page.locator('[data-act="delete"][data-key="12"]').count(),0);
       online = true;
+      await page.getByRole("link",{name:"Packs"}).click();
+      await page.click('[data-act="addpack"]');
+      await page.locator('input[type=file]').setInputFiles({
+        name:"sample.mcpack", mimeType:"application/zip", buffer:Buffer.alloc(2097153)
+      });
+      const submitted = page.waitForRequest("**/admin/pack-apply",{timeout:8000});
+      await page.click("#ok");
+      assert.equal((await submitted).postDataJSON().parts,2);
+      await page.getByText(/Change submitted/).waitFor({timeout:4000});
       await page.getByRole("link",{name:"Play"}).click();
       await page
         .getByRole("button", { name: "Start Playing" })

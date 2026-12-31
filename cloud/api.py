@@ -6,7 +6,7 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, ValidationError, ConfigDict
 from typing import Literal
-import re, requests
+import re, requests, base64
 from pathlib import Path
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
@@ -279,6 +279,8 @@ def access(w, c, t, path, p, identity, device, ip):
         if path == "admin/view":
             return dict(
                 members=m,
+                packs=hist.get(str(rev), {}).get("packs", []),
+                packReady=any(owned(w,identity,k) and available(w,k,t) and pc.get("packs") for k,pc in devices.items()),
                 playerLinks=w.get("playerLinks"),
                 roster=hist.get(str(rev), {}).get("roster", {}),
                 devices={
@@ -304,6 +306,36 @@ def access(w, c, t, path, p, identity, device, ip):
                     "select actor,action,target,result,time::text from worldsync.audit_events order by seq desc limit 100"
                 ).fetchall(),
             )
+        if path in ("admin/pack-part", "admin/pack-apply"):
+            conflict(state == "Idle" and rev and p["revision"] == rev, "World changed or busy. Refresh and retry.")
+            target = next((k for k, pc in devices.items() if owned(w,identity,k)
+                           and available(w,k,t) and pc.get("packs")), None)
+            conflict(target, "Open your updated WorldSync admin launcher.")
+            batch = p["batch"]
+            need(re.fullmatch("[0-9a-f]{32}", batch),422,"Invalid upload")
+            if path == "admin/pack-part":
+                part = p["part"]
+                payload = base64.b64decode(p["data"],validate=True)
+                need(0 <= part < 16 and 0 < len(payload) <= 2097152,422,"Invalid pack part")
+                if part == 0:
+                    c.execute("delete from worldsync.pack_parts")
+                    w["packBatch"] = dict(id=batch, until=t+1800)
+                conflict(w.get("packBatch",{}).get("id")==batch, "Upload expired. Please retry.")
+                c.execute("insert into worldsync.pack_parts values(%s,%s,%s)", (batch,part,payload))
+                return {}
+            current = hist[str(rev)].get("packs", [])
+            if p["remove"]:
+                need(any(x["id"] == p["remove"] for x in current) and p["parts"]==0)
+            else:
+                need(1 <= p["parts"] <= 16 and re.fullmatch("[a-f0-9]{64}", p["digest"]))
+                conflict(w.get("packBatch",{}).get("id")==batch and
+                         c.execute("select count(*) from worldsync.pack_parts where batch=%s and part<%s",
+                                   (batch,p["parts"])).fetchone()[0]==p["parts"], "Incomplete upload")
+            start(w,target,t,"packs").update(actor=identity, batch=batch, remove=p["remove"],
+                parts=p["parts"], digest=p["digest"], progress="Preparing resource packs")
+            w.update(state="Syncing",reason="")
+            audit(c,identity,"resource pack change",rev)
+            return {}
         if path == "admin/player":
             conflict(state == "Idle" and p["revision"] == rev and "playerLinks" in w)
             need(target in m and m[target]["status"] == "approved")
@@ -456,6 +488,7 @@ def access(w, c, t, path, p, identity, device, ip):
         return check_current
     if path == "agent/poll":
         pc = devices[did]
+        pc["packs"] = p.get("packSupport") is True
         pc["playerProtocol"] = p.get("playerProtocol") if p.get("playerProtocol") in (1, 2) else 0
         if w.get("autoXbox"):
             fingerprint = p.get("profileHash")
@@ -482,6 +515,26 @@ def access(w, c, t, path, p, identity, device, ip):
         need(u["device"] == did)
         return dict(status=u["status"], revision=u.get("revision"))
     conflict(p["session"]["device"] == did and fence(w, p["session"], t), "Stale lease")
+    if s["mode"] == "packs":
+        need(admin and identity == s["actor"] and path in (
+            "agent/pack","agent/heartbeat","agent/fail","agent/init","agent/part","agent/complete","agent/verify"))
+        r = hist[str(rev)]
+        if path == "agent/pack":
+            if "part" in p:
+                need(type(p["part"]) is int and 0 <= p["part"] < s["parts"])
+                data = c.execute("select payload from worldsync.pack_parts where batch=%s and part=%s",
+                                 (s["batch"],p["part"])).fetchone()[0]
+                return dict(data=base64.b64encode(data).decode())
+            return dict(world=dict(sha=r["sha"],bytes=r["bytes"],url=read_url(r)),
+                        packs=r.get("packs",[]),remove=s["remove"],digest=s["digest"],parts=s["parts"])
+        if path == "agent/fail":
+            clear_pack_parts(w,c)
+            w.update(state="Idle",session=None,reason="Pack unchanged. " + (str(p.get("reason") or "Check the pack archive and retry.")[:140]))
+            return {}
+        if path == "agent/init":
+            need(p["final"] is True and isinstance(p.get("packList"),list))
+            p.update(roster=r.get("roster",{}),xboxIndex=r.get("xboxIndex",{}))
+            s["packList"]=p["packList"]
     if s["mode"] == "restore":
         need(admin and identity == s["actor"])
         need(
@@ -604,7 +657,7 @@ def upload(w, c, t, path, p, s):
             w["state"]
             in (
                 ["Syncing"]
-                if s["mode"] == "restore"
+                if s["mode"] in ("restore","packs")
                 else ["Saving"]
                 if final
                 else ["Online", "Transferring"]
@@ -629,13 +682,13 @@ def upload(w, c, t, path, p, s):
                 re.fullmatch(r"player_server_[0-9a-f-]{36}", k)
                 and type(v) is str and len(v) <= 140 for k, v in roster.items()
             ), 422, "Invalid player list")
-            conflict(s["mode"] == "restore" or w["playerLinks"].get(w["devices"][s["device"]]["owner"]) in roster,
+            conflict(s["mode"] in ("restore","packs") or w["playerLinks"].get(w["devices"][s["device"]]["owner"]) in roster,
                      "Host inventory missing")
         index = p.get("xboxIndex", {}) if "playerLinks" in w else {}
         need(isinstance(index, dict) and all(re.fullmatch("[a-f0-9]{64}", k)
              and isinstance(v, str) and v in roster for k, v in index.items())
              and len(set(index.values())) == len(index), 422, "Invalid Xbox index")
-        if w.get("autoXbox") and s["mode"] != "restore":
+        if w.get("autoXbox") and s["mode"] not in ("restore","packs"):
             owner = w["devices"][s["device"]]["owner"]
             conflict(w["playerLinks"].get(owner) in index.values(), "Missing host Xbox record")
         key = "world/" + uid()
@@ -761,7 +814,7 @@ async def api(path: str, request: Request, background_tasks: BackgroundTasks):
     try:
         raw = await request.body()
         need(
-            len(raw) < 65536
+            len(raw) < (2900000 if path=="admin/pack-part" else 65536)
             and (request.method == "GET") == (path in ("status", "admin/view")),
             422,
             "Invalid request",
