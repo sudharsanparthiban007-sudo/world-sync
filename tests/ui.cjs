@@ -10,6 +10,7 @@ const assert = require("node:assert/strict");
       page.on("pageerror", (e) => errors.push(e.message));
       let state = "Idle";
       let online = false;
+      let admin = true;
       await page.route("**/*", (route) => {
         const u = new URL(route.request().url());
         const data = {
@@ -18,7 +19,7 @@ const assert = require("node:assert/strict");
           "/api/status": {
             id: "a",
             name: "Friends SMP",
-            admin: true,
+            admin, generation: 12,
             access: "approved",
             state,
             revision: 15,
@@ -29,6 +30,7 @@ const assert = require("node:assert/strict");
           },
           "/api/admin/view": {
             packReady: true, packs: [],
+            backupEvents:[["a","backups/download","14","Link issued",100]],
             members: { a: { name: "Admin", role: "admin" } },
             devices: {},
             history: {
@@ -42,6 +44,8 @@ const assert = require("node:assert/strict");
           },
           "/api/sessions/claim": {},
         };
+        data["/api/backups/view"]={history:data["/api/admin/view"].history,rollback:14};
+        data["/api/backups/restore"]={};
         if (u.pathname === "/api/sessions/claim") state = "Online";
         if (u.pathname.startsWith("/api/admin/pack-"))
           return route.fulfill({json:{}});
@@ -66,6 +70,8 @@ const assert = require("node:assert/strict");
       assert.equal(await page.locator('[data-act="start"]').count(),0);
       await page.getByRole("link", {name:"Backups"}).click();
       await page.getByText(/Pinned .* V1 baseline/).waitFor({timeout:4000});
+      await page.locator("#backup-log summary").click();
+      await page.getByText(/Download link issued/).waitFor({timeout:4000});
       assert.equal(await page.locator('[data-act="restore"]').count(),2);
       assert.equal(await page.locator('[data-act="delete"]').count(),1);
       assert.equal(await page.locator('[data-act="delete"][data-key="12"]').count(),0);
@@ -108,6 +114,18 @@ const assert = require("node:assert/strict");
       assert.equal(await page.locator('[data-act="delete"][data-key="12"]').count(),0);
       assert.equal(await page.locator('[data-act="restore"]').count(),0);
       assert.equal(await page.locator('[data-act="delete"]').count(),0);
+      admin = false;
+      state = "Idle";
+      await page.reload();
+      await page.getByText(/Protected rollback/).waitFor({timeout:4000});
+      assert.equal(await page.locator("#backup-log").count(),0);
+      assert.equal(await page.locator('[data-act="download"]').count(),3);
+      assert.equal(await page.locator('[data-act="restore"]').count(),2);
+      assert.equal(await page.locator('[data-act="delete"],[data-act="snapshot"]').count(),0);
+      page.on("dialog", dialog=>dialog.type()==="prompt" ? dialog.accept("REVISION 14") : dialog.accept());
+      const request=page.waitForRequest("**/backups/restore",{timeout:5000});
+      await page.click('[data-act="restore"][data-key="14"]');
+      assert.deepEqual((await request).postDataJSON(),{generation:12,current:15,revision:14,confirm:"REVISION 14",sure:true});
       assert.deepEqual(errors, []);
       console.log("PASS dashboard", width);
     }

@@ -42,6 +42,9 @@ def publish(w, c, t, u, restore=False):
     previous = w["history"].get(str(rev - 1), {}).pop("relay", None)
     if previous:
         w.setdefault("relay_gc", {})[previous["op"]] = previous
+    if restore and not u.get("manual"):
+        w["rollback"] = rev-1
+        audit(c,s["actor"],"restore published",u["source"],f"Published #{rev} · rollback #{rev-1}")
     w["rev"] = rev
     audit(
         c,
@@ -177,7 +180,9 @@ def commit_verified(u, size, checksum):
             job.update(status="failed")
             audit(c, u["device"], "package rejected", u["op"], "sha256 mismatch")
             if u["final"]:
-                if w["session"]["mode"] == "packs":
+                if w["session"]["mode"] == "restore":
+                    cancel_restore(w,c,"Backup checksum mismatch. Master unchanged.")
+                elif w["session"]["mode"] == "packs":
                     clear_pack_parts(w,c)
                     w.update(state="Idle",session=None,reason="Pack verification failed. Current world unchanged.")
                 else:

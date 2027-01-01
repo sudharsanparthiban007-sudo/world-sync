@@ -94,6 +94,15 @@ def clear_pack_parts(w,c):
         c.execute("delete from worldsync.pack_parts")
 
 
+def cancel_restore(w, c, message, action="Restore validation failed"):
+    s = w["session"]
+    for job in w["uploads"].values():
+        if job["id"] == s["id"] and job["status"] in ("sending","queued","verifying"):
+            job["status"] = "failed"
+    audit(c, s["actor"], action, s["source"], message)
+    w.update(state="Idle", session=None, reason=message)
+
+
 def expire(w, c, t):
     if w.get("packBatch",{}).get("until", t+1) <= t and not w["session"]:
         clear_pack_parts(w,c)
@@ -105,6 +114,9 @@ def expire(w, c, t):
         w["state"] = "Online"
         audit(c, "clock", "transfer expired")
     if w["state"] != "Recovery required" and s["until"] <= t:
+        if s["mode"] == "restore":
+            cancel_restore(w,c,"Verification timed out. Current world unchanged.","Restore expired")
+            return
         if s["mode"] == "packs":
             clear_pack_parts(w,c)
             w.update(state="Idle",session=None,reason="Pack change timed out. Current world unchanged.")
@@ -176,7 +188,7 @@ def retained(w):
         (int(k) for k, r in w["history"].items() if r["status"] == "verified"),
         reverse=True,
     )[:11]
-    return set(recent) | {int(k) for k, r in w["history"].items()
+    return set(recent) | {w.get("rollback", -1)} | {int(k) for k, r in w["history"].items()
                           if r.get("pin") and r["status"] == "verified"}
 
 # Only short-lived, operation-specific grants leave the application server.

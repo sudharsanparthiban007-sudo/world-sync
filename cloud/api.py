@@ -172,6 +172,32 @@ def access(w, c, t, path, p, identity, device, ip):
         conflict(target, "Open your paired admin PC to verify the archive.")
         return target
 
+    if path.startswith("backups/"):
+        need(not device)
+        if path == "backups/view":
+            return dict(history={
+                n: {key: r[key] for key in ("time","bytes","status","sha","pin","source") if key in r}
+                for n,r in hist.items() if r["status"] == "verified"
+            }, rollback=w.get("rollback"))
+        n = p["revision"]
+        r = hist.get(str(n), {})
+        conflict(r.get("status") == "verified", "Backup unavailable")
+        if path == "backups/download":
+            audit(c, identity, path, n, "Link issued")
+            return dict(url=read_url(r))
+        need(path == "backups/restore")
+        conflict(state == "Idle" and not s and rev and n != rev and confirm(p,n)
+                 and p["generation"] == w["generation"] and p["current"] == rev
+                 and hist[str(rev)]["status"] == "verified"
+                 and not any(u["status"] in ("sending","queued","verifying") for u in w["uploads"].values()),
+                 "World changed or busy. Refresh and confirm again.")
+        target = next((k for k in devices if owned(w,identity,k) and available(w,k,t)), None)
+        conflict(target, "Open your paired WorldSync launcher to verify both saves.")
+        start(w,target,t,"restore").update(source=n, actor=identity, until=t+1800,
+                                           progress="Validating restore")
+        w.update(state="Syncing",reason="")
+        audit(c,identity,path,n,"Requested from #" + str(rev))
+        return {}
     if path == "status":
         def display(owner, pc=None):
             name = m[owner]["name"]
@@ -279,6 +305,15 @@ def access(w, c, t, path, p, identity, device, ip):
         if path == "admin/view":
             return dict(
                 members=m,
+                rollback=w.get("rollback"),
+                backupEvents=c.execute("""
+                    select actor,action,target,result,extract(epoch from time)::bigint
+                    from worldsync.audit_events
+                    where action in ('admin/download','backups/download','backups/restore',
+                        'admin/restore','restore published','Restore validation failed',
+                        'Restore expired','admin/recover','admin/delete','Pre-play session released')
+                    order by seq desc limit 200
+                """).fetchall(),
                 packs=hist.get(str(rev), {}).get("packs", []),
                 packReady=any(owned(w,identity,k) and available(w,k,t) and pc.get("packs") for k,pc in devices.items()),
                 playerLinks=w.get("playerLinks"),
@@ -371,7 +406,10 @@ def access(w, c, t, path, p, identity, device, ip):
                             "revoked" if obj["status"] == "revoked" else "suspended"
                         )
             if s and s["device"] != "worker" and not valid(w, s["device"]):
-                recover(w, "Host access withdrawn")
+                if s["mode"] == "restore":
+                    cancel_restore(w,c,"Host access withdrawn. Current world unchanged.")
+                else:
+                    recover(w, "Host access withdrawn")
         elif path == "admin/settings":
             policy = Policy.model_validate(p["settings"]).model_dump()
             need(
@@ -433,12 +471,13 @@ def access(w, c, t, path, p, identity, device, ip):
                 and p["generation"] == w["generation"]
                 and confirm(p, rev)
             )
-            target = s["device"]
+            target = str(rev)
+            previous_device = s["device"]
             w["generation"] += 1
             w.update(state="Idle", session=None, reason="")
             if p["retry"]:
-                conflict(available(w, target, t))
-                start(w, target, t, "recover")["previous"] = s.get("previous", s["id"])
+                conflict(available(w, previous_device, t))
+                start(w, previous_device, t, "recover")["previous"] = s.get("previous", s["id"])
         elif path in ["admin/download", "admin/delete", "admin/restore"]:
             n = p["revision"]
             target = str(n)
@@ -457,7 +496,7 @@ def access(w, c, t, path, p, identity, device, ip):
                 )
             )
             if path == "admin/delete":
-                conflict(not r.get("pin"), "Pinned backup cannot be removed.")
+                conflict(not r.get("pin") and n != w.get("rollback"), "Protected backup cannot be removed.")
                 r["status"] = "deleting"
             else:
                 start(w, admin_worker(), t, "restore").update(
@@ -536,7 +575,7 @@ def access(w, c, t, path, p, identity, device, ip):
             p.update(roster=r.get("roster",{}),xboxIndex=r.get("xboxIndex",{}))
             s["packList"]=p["packList"]
     if s["mode"] == "restore":
-        need(admin and identity == s["actor"])
+        need(identity == s["actor"] and (admin or not s.get("manual")))
         need(
             path
             in (
@@ -566,12 +605,7 @@ def access(w, c, t, path, p, identity, device, ip):
                 "Restore source mismatch",
             )
         if path == "agent/fail":
-            audit(c, identity, "Restore validation failed", s["source"], "failed")
-            w.update(
-                state="Idle",
-                session=None,
-                reason="Backup validation failed. Master unchanged.",
-            )
+            cancel_restore(w,c,"Backup validation failed. Master unchanged.")
             return {}
     if path == "agent/heartbeat":
         s["until"] = t + 90
@@ -614,6 +648,13 @@ def access(w, c, t, path, p, identity, device, ip):
         s.update(address=p["address"], progress="")
         w["state"] = "Online"
     elif path == "agent/fail":
+        if (state == "Starting" and s["mode"] == "play" and not s.get("address")
+                and s.get("progress") == "Checking cached world files"
+                and hist.get(str(rev),{}).get("status") == "verified"
+                and not any(u["id"] == s["id"] for u in w["uploads"].values())):
+            audit(c,identity,"Pre-play session released",rev,s["id"])
+            w.update(state="Idle",session=None,reason="Cache check failed before play. Retry or use another PC.")
+            return {}
         recover(
             w, "Agent stopped unexpectedly. Check the local journal before recovery."
         )
@@ -815,7 +856,7 @@ async def api(path: str, request: Request, background_tasks: BackgroundTasks):
         raw = await request.body()
         need(
             len(raw) < (2900000 if path=="admin/pack-part" else 65536)
-            and (request.method == "GET") == (path in ("status", "admin/view")),
+            and (request.method == "GET") == (path in ("status", "admin/view", "backups/view")),
             422,
             "Invalid request",
         )

@@ -11,7 +11,7 @@ def call(user, path, expected=200, **body):
     h = {"Authorization": "Bearer " + user} if user else {}
     r = (
         client.get("/api/" + path, headers=h)
-        if path in ("status", "admin/view")
+        if path in ("status", "admin/view", "backups/view")
         else client.post("/api/" + path, json=body, headers=h)
     )
     assert r.status_code == expected, (path, r.status_code, r.json().get("message"))

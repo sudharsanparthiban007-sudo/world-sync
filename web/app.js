@@ -204,11 +204,29 @@ function workspace(tab) {
       || "<p>No packs added through WorldSync yet.</p>";
   }
   if (tab === "Backups") {
-    if (s.state === "Recovery required")
+    if (s.admin) {
+      const actions = {
+        "backups/download":"Download link issued", "admin/download":"Download link issued",
+        "backups/restore":"Restore requested", "admin/restore":"Restore requested",
+        "restore published":"Restored", "admin/delete":"Deletion requested",
+        "admin/recover":"Recovery action",
+      };
+      html += `<details id="backup-log"><summary>Backup activity · Admin only</summary>
+        <p>Latest 200 events in your local time. Download links are logged when issued. Files opened offline cannot be tracked.</p>
+        ${(a.backupEvents || []).map(([user,action,n,result,when]) => {
+          const who = a.members[user]?.name || user;
+          return `<article><strong>${esc(who)}</strong> · ${esc(actions[action] || action)} · ${/^\d+$/.test(n) ? "#" : ""}${esc(n)}
+            <p>${esc(date(when))} · ${esc(result)}</p><small>Account ${esc(user)}</small></article>`;
+        }).join("") || "<p>No backup activity yet.</p>"}</details>`;
+    }
+    if (s.admin && s.state === "Recovery required")
       html += `<article><h3>Recovery required</h3><p>Committed revision ${s.revision}. Check the previous PC first. Discarding pending changes can lose all progress since the last sync.</p>${pre(a.recovery)}${pre(a.uploads)}${btn("Retry local save", "retry")} ${btn("Fence and use committed world", "fence", "", "danger")}</article>`;
-    if ((s.state === "Online" && s.address !== "xbox.friends") || (s.state === "Idle" && s.revision))
+    if (s.admin && ((s.state === "Online" && s.address !== "xbox.friends") || (s.state === "Idle" && s.revision)))
       html += btn("Create snapshot", "snapshot");
-    html += `<p>Current master, ten newest historical snapshots and pinned backups. Restore publishes a new revision.</p>`;
+    html += `<p>Downloads contain the shared world and player data. Keep them private. Downloads and restores are logged for admins.</p>
+      <p>To restore, open your paired launcher. This changes the world for everyone. The previous world stays protected until the next successful restore.</p>`;
+    if (a.rollback) html += `<article>Protected rollback · #${a.rollback}</article>`;
+    if (s.reason) html += `<p>${esc(s.reason)}</p>`;
     if (s.state !== "Idle") html += "<p>Wait for Idle before restoring or removing a backup.</p>";
     html += Object.entries(a.history)
       .reverse()
@@ -218,8 +236,8 @@ function workspace(tab) {
           n,
           r,
         ]) => `<article><strong>#${n} ${+n === s.revision ? "· Master" : ""}${r.pin ? " · Pinned · " + esc(r.pin) : ""}</strong> · ${date(r.time)} · ${(r.bytes / 1048576).toFixed(2)} MiB · ${r.status}
-  ${r.source ? `<p>Restored from #${r.source} by ${esc(r.actor)}</p>` : ""}
-  <details><summary>Integrity and manifest</summary>${pre(r)}</details><footer>${r.status === "verified" ? btn("Download", "download", n) : ""}${s.state === "Idle" && r.status === "verified" && +n !== s.revision ? btn("Restore", "restore", n) + (r.pin ? "" : btn("Remove", "delete", n, "danger")) : ""}</footer></article>`,
+  ${r.source ? `<p>Restored from #${r.source}${s.admin ? " by "+esc(a.members[r.actor]?.name || r.actor) : ""}</p>` : ""}
+  <details><summary>Integrity and manifest</summary>${pre(r)}</details><footer>${r.status === "verified" ? btn("Download", "download", n) : ""}${s.state === "Idle" && r.status === "verified" && +n !== s.revision ? btn("Restore", "restore", n) + (!s.admin || r.pin || +n === a.rollback ? "" : btn("Remove", "delete", n, "danger")) : ""}</footer></article>`,
       )
       .join("");
   }
@@ -234,7 +252,7 @@ function workspace(tab) {
           `<article><small>${esc(time)}</small><br>${esc(actor)} · ${esc(action)} · ${esc(target)} · ${esc(result)}</article>`,
       )
       .join("");
-  if (["Console", "Settings", "Backups"].includes(tab))
+  if (s.admin && ["Console", "Settings", "Backups"].includes(tab))
     html +=
       "<h3>Agent commands</h3>" +
       cards(
@@ -283,9 +301,9 @@ async function refresh() {
           ...(s.address === "xbox.friends" ? [] : ["Console"]),
           "Activity",
         ]
-      : ["Play"];
+      : ["Play", "Backups"];
     let tab = pages.includes(page()) ? page() : "Play";
-    if (tab !== "Play") a = await api("admin/view");
+    if (tab !== "Play") a = await api(s.admin ? "admin/view" : "backups/view");
     $("nav").innerHTML = pages
       .map(
         (x) => `<a class="${x === tab ? "active" : ""}" href="#${x}">${x}</a>`,
@@ -408,8 +426,15 @@ async function act(action, key) {
       sure: true,
     });
   } else if (action === "download")
-    location.assign((await admin("download", { revision: +key })).url);
-  else if (["restore", "delete", "retry", "fence"].includes(action)) {
+    location.assign((await api("backups/download", { revision: +key })).url);
+  else if (action === "restore") {
+    const current = s.revision, revision = Number(key);
+    const typed = prompt(`Type REVISION ${revision} to replace #${current} for everyone. #${current} will become the protected rollback.`);
+    if (typed === "REVISION " + revision && confirm(`Restore #${revision} for everyone now?`)) {
+      await api("backups/restore", { generation, current, revision, confirm:typed, sure:true });
+      note("Restore requested. Keep your launcher open until verification finishes.");
+    }
+  } else if (["delete", "retry", "fence"].includes(action)) {
     let revision = key ? Number(key) : s.revision;
     let typed = prompt(
       "Type REVISION " +

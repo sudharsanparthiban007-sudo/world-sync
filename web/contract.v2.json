@@ -89,6 +89,57 @@
           ]
         }
       },
+    "/api/backups/view": {
+      "method": "GET",
+      "body": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    "/api/backups/restore": {
+      "method": "POST",
+      "body": {
+        "type": "object",
+        "properties": {
+          "revision": {
+            "type": "integer"
+          },
+          "confirm": {
+            "type": "string"
+          },
+          "sure": {
+            "type": "boolean"
+          },
+          "generation": {
+            "type": "integer"
+          },
+          "current": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "revision",
+          "confirm",
+          "sure",
+          "generation",
+          "current"
+        ]
+      }
+    },
+    "/api/backups/download": {
+      "method": "POST",
+      "body": {
+        "type": "object",
+        "properties": {
+          "revision": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "revision"
+        ]
+      }
+    },
     "/api/admin/view": {
       "method": "GET",
       "body": {
